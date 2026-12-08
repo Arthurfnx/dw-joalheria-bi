@@ -76,18 +76,22 @@ $tabelas = @('produto', 'tipo_movimentacao', 'venda', 'venda_item', 'venda_histo
 
 Test-VersaoServidor
 
-# 1. Papel de origem: nunca superusuário e sem acesso às colunas com nomes de pessoas.
+# 1. Papel de origem: nunca superusuário e sem acesso aos nomes de pessoas (consignatários,
+#    local original da planilha e usuários).
 Write-Etapa "Conferindo o papel de leitura em $($origem.PGDATABASE)"
 $conferencia = (Invoke-PsqlOrigem -Tuplas -Comando @'
 SELECT current_user || '|' || current_database() || '|' ||
        (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)::text || '|' ||
-       (has_column_privilege('app.produto', 'consignado_com', 'SELECT')
+       (has_table_privilege('app.consignatario', 'SELECT')
+        OR has_any_column_privilege('app.consignatario', 'SELECT')
+        OR has_table_privilege('app.consignatario_anexo', 'SELECT')
+        OR has_any_column_privilege('app.consignatario_anexo', 'SELECT')
         OR has_column_privilege('app.produto_origem', 'local_original', 'SELECT')
         OR has_table_privilege('app.usuario', 'SELECT'))::text;
 '@ | Select-Object -First 1).Trim().Split('|')
 Write-Host "   usuário: $($conferencia[0]); banco: $($conferencia[1])"
 if ($conferencia[2] -eq 'true' -or $conferencia[3] -eq 'true') {
-    throw ("O papel '$($conferencia[0])' é superusuário ou pode ler nomes de pessoas (consignado_com, local_original ou app.usuario). " +
+    throw ("O papel '$($conferencia[0])' é superusuário ou pode ler nomes de pessoas (app.consignatario, app.consignatario_anexo, local_original ou app.usuario). " +
            'O ETL só roda com o papel nobreza_leitura_dw (seção 6A da especificação).')
 }
 

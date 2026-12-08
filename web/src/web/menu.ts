@@ -9,6 +9,7 @@ const ITENS = [
   { rota: "/vendas", rotulo: "Vendas" },
   { rota: "/produtos", rotulo: "Produtos" },
   { rota: "/produtos/novo", rotulo: "Cadastrar produto" },
+  { rota: "/consignatarios", rotulo: "Consignatários" },
   { rota: "/estoque/movimentar", rotulo: "Saída ou ajuste" },
   { rota: "/indicadores", rotulo: "Indicadores" },
   { rota: "/relatorios", rotulo: "Relatórios" },
@@ -16,6 +17,7 @@ const ITENS = [
   { rota: "/admin/importacao", rotulo: "Importação" },
   { rota: "/admin/usuarios", rotulo: "Usuários" },
   { rota: "/admin/cadastros", rotulo: "Cadastros" },
+  { rota: "/admin/locais", rotulo: "Locais de estoque" },
   { rota: "/admin/configuracoes", rotulo: "Configurações" },
   { rota: "/admin/auditoria", rotulo: "Auditoria" },
 ] as const;

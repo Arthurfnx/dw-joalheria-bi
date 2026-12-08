@@ -18,6 +18,7 @@ import {
   obterProduto,
 } from "@/servidor/servicos/produtos";
 import { alterarConfiguracao } from "@/servidor/servicos/configuracoes";
+import { criarConsignatario } from "@/servidor/servicos/consignatarios";
 import {
   conectarComoAplicacao,
   conectarComoDono,
@@ -36,6 +37,9 @@ let ouro: string;
 let prata: string;
 let anel: string;
 let brinco: string;
+let pessoa: string;
+// CPF de teste com dígitos verificadores válidos.
+const CPF_TESTE = "52998224725";
 
 const hoje = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
 
@@ -79,6 +83,7 @@ beforeAll(async () => {
   prata = await criarCadastro(bd, admin, { tipo: "material", nome: "Prata" });
   anel = await criarCadastro(bd, admin, { tipo: "categoria", nome: "Anel", usaTamanho: true });
   brinco = await criarCadastro(bd, admin, { tipo: "categoria", nome: "Brinco" });
+  pessoa = await criarConsignatario(bd, admin, { nome: "Pessoa de Teste", cpf: CPF_TESTE, telefone: "Telefone de teste" });
 });
 
 afterAll(async () => {
@@ -244,7 +249,7 @@ describe("Produtos", () => {
   it("RN-25: busca por início do código, trecho da descrição, saldo e local", async () => {
     const prefixo = nomeUnico("BUSCA").toUpperCase();
     await novoProduto({ codigo: `${prefixo}-1`, descricao: "Brinco argola dourada" }, 1);
-    await novoProduto({ codigo: `${prefixo}-2`, descricao: "Brinco liso", localEstoque: "Consignado", consignadoCom: "Pessoa de Teste" }, 1);
+    await novoProduto({ codigo: `${prefixo}-2`, descricao: "Brinco liso", localEstoque: "Consignado", consignatarioId: pessoa }, 1);
     await novoProduto({ codigo: `${prefixo}-3`, descricao: "Brinco sem saldo" });
     expect((await buscarProdutos(bd, vendedor, { q: prefixo.toLowerCase() })).produtos).toHaveLength(3);
     expect((await buscarProdutos(bd, vendedor, { q: "argola dour" })).produtos.map((p) => p.codigo)).toEqual([`${prefixo}-1`]);
@@ -254,27 +259,28 @@ describe("Produtos", () => {
     expect((await buscarProdutos(bd, vendedor, { q: "%" })).produtos).toHaveLength(0);
   });
 
-  it("o vendedor não vê valor de aquisição, custo nem consignado_com", async () => {
+  it("RN-118: o vendedor não vê valor de aquisição nem custo; da pessoa consignatária, só o nome", async () => {
     const id = await novoProduto(
-      { valorAquisicao: "99.90", dataAquisicao: "2026-01-02", localEstoque: "Consignado", consignadoCom: "Pessoa de Teste" },
+      { valorAquisicao: "99.90", dataAquisicao: "2026-01-02", localEstoque: "Consignado", consignatarioId: pessoa },
       1,
     );
     const visto = await obterProduto(bd, vendedor, id);
     expect(visto.produto.valor_aquisicao).toBeNull();
     expect(visto.produto.data_aquisicao).toBeNull();
-    expect(visto.produto.consignado_com).toBeNull();
+    expect(visto.produto.consignatarioNome).toBe("Pessoa de Teste");
     expect(visto.movimentacoes.every((m) => m.custoUnitario === null)).toBe(true);
-    expect(JSON.stringify(visto)).not.toContain("Pessoa de Teste");
+    expect(JSON.stringify(visto)).not.toContain(CPF_TESTE);
+    expect(JSON.stringify(visto)).not.toContain("Telefone de teste");
     expect(JSON.stringify(visto)).not.toContain("99.9");
     const doAdmin = await obterProduto(bd, admin, id);
-    expect(doAdmin.produto.consignado_com).toBe("Pessoa de Teste");
+    expect(doAdmin.produto.consignatarioNome).toBe("Pessoa de Teste");
     await expect(novoProduto.call(null, {})).resolves.toBeTruthy();
     await expect(criarProduto(bd, vendedor, { produto: camposProduto(), saldoInicial: null })).rejects.toBeInstanceOf(ErroPermissao);
   });
 
-  it("consignado exige o nome, e o nome só com local Consignado", async () => {
+  it("RN-122: consignado exige a pessoa, e a pessoa só com local Consignado", async () => {
     await expect(novoProduto({ localEstoque: "Consignado" })).rejects.toThrow(/consignada/);
-    await expect(novoProduto({ localEstoque: "Estoque", consignadoCom: "Alguém" })).rejects.toThrow(/consignada/);
+    await expect(novoProduto({ localEstoque: "Estoque", consignatarioId: pessoa })).rejects.toThrow(/consignada/);
   });
 });
 
@@ -354,13 +360,16 @@ describe("Critério 7: papel nobreza_leitura_dw", () => {
     await leitura?.destroy();
   });
 
-  it("lê produtos sem consignado_com e calcula o preço sugerido", async () => {
+  it("lê produtos sem a pessoa consignatária e calcula o preço sugerido", async () => {
     const linhas = await sql`select id, codigo, local_estoque, app.preco_sugerido(id) from app.produto limit 1`.execute(leitura);
     expect(linhas.rows.length).toBe(1);
   });
 
   it.each([
-    ["consignado_com", sql`select consignado_com from app.produto`],
+    ["consignatario_id", sql`select consignatario_id from app.produto`],
+    ["consignatario", sql`select nome from app.consignatario`],
+    ["consignatario (cpf)", sql`select cpf from app.consignatario`],
+    ["consignatario_anexo", sql`select nome_arquivo from app.consignatario_anexo`],
     ["select * de produto", sql`select * from app.produto`],
     ["local_original", sql`select local_original from app.produto_origem`],
     ["usuario", sql`select id from app.usuario`],

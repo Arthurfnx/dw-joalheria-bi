@@ -6,14 +6,22 @@ import { Cartao, TituloPagina } from "@/componentes/ui";
 import { bdAplicacao } from "@/servidor/bd/conexao";
 import { ErroNaoEncontrado, ErroValidacao } from "@/servidor/erros";
 import { listarOpcoesDeCadastro } from "@/servidor/servicos/cadastros";
-import { obterProduto } from "@/servidor/servicos/produtos";
+import { listarConsignatariosAtivos } from "@/servidor/servicos/consignatarios";
+import { listarLocaisParaProduto } from "@/servidor/servicos/locais";
+import { LOCAL_CONSIGNADO, obterProduto } from "@/servidor/servicos/produtos";
 import { hojeSaoPaulo } from "@/web/formatacao";
 import { exigirAcessoRota } from "@/web/sessao";
 import { FormularioProduto } from "../../formulario-produto";
 
 export const metadata: Metadata = { title: "Editar produto" };
 
-export default async function PaginaEditarProduto({ params }: { params: Promise<{ id: string }> }) {
+export default async function PaginaEditarProduto({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { id } = await params;
   const ator = await exigirAcessoRota(`/produtos/${id}/editar`);
   let dados;
@@ -24,7 +32,23 @@ export default async function PaginaEditarProduto({ params }: { params: Promise<
     throw e;
   }
   const p = dados.produto;
-  const opcoes = await listarOpcoesDeCadastro(bdAplicacao(), ator);
+  const [opcoes, ativos, todosOsLocais] = await Promise.all([
+    listarOpcoesDeCadastro(bdAplicacao(), ator),
+    listarConsignatariosAtivos(bdAplicacao(), ator),
+    listarLocaisParaProduto(bdAplicacao(), ator),
+  ]);
+  // RN-130: locais ativos, mais o local atual da peça se estiver inativo.
+  const locais = todosOsLocais
+    .filter((l) => l.ativo || l.nome === p.local_estoque)
+    .map((l) => ({ nome: l.nome, rotulo: l.ativo ? l.nome : `${l.nome} (inativo)` }));
+  // RN-125: a pessoa atual continua selecionada mesmo inativa; outra inativa não aparece.
+  const consignatarios =
+    p.consignatario_id && !ativos.some((c) => c.id === p.consignatario_id)
+      ? [...ativos, { id: p.consignatario_id, nome: `${p.consignatarioNome} (inativo)` }]
+      : ativos;
+  // Volta do cadastro de consignatário: a pessoa recém-cadastrada já vem escolhida.
+  const escolhido = (await searchParams).consignatarioId;
+  const novaPessoa = typeof escolhido === "string" && ativos.some((c) => c.id === escolhido) ? escolhido : null;
 
   // RN-11: o item que o produto já usa continua na lista, mesmo desativado.
   const materiais = opcoes.materiais.some((m) => m.id === p.material_id)
@@ -63,12 +87,15 @@ export default async function PaginaEditarProduto({ params }: { params: Promise<
             indicePreco: texto(p.indice_preco),
             valorAquisicao: texto(p.valor_aquisicao),
             dataAquisicao: texto(p.data_aquisicao),
-            localEstoque: texto(p.local_estoque),
-            consignadoCom: texto(p.consignado_com),
+            localEstoque: novaPessoa ? LOCAL_CONSIGNADO : texto(p.local_estoque),
+            consignatarioId: novaPessoa ?? texto(p.consignatario_id),
           }}
           materiais={materiais}
           categorias={categorias}
           subcategorias={subcategorias}
+          consignatarios={consignatarios}
+          locais={locais}
+          caminhoDoFormulario={`/produtos/${p.id}/editar`}
           novo={false}
           codigoTravado={dados.movimentacoes.length > 0}
           hoje={hojeSaoPaulo()}

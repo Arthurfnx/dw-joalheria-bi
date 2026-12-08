@@ -1,6 +1,6 @@
 # Aplicação web Nobreza Jóias — Especificação
 
-**Versão:** 0.2 (novembro de 2026).
+**Versão:** 0.4 (dezembro de 2026).
 
 **Escopo:** a primeira versão da aplicação: regras de negócio com critérios de aceite, perfis e permissões, invariantes de estoque, modelo lógico, operações de estoque, telas e importação dos dados das planilhas.
 
@@ -14,11 +14,11 @@ Decisões técnicas que orientam a implementação.
 |---|---|---|
 | E1 | As cinco operações que alteram o estoque são **funções PL/pgSQL**, e são o único caminho de escrita nas tabelas de venda, movimentação e saldo. O papel de banco usado pela aplicação não tem INSERT, UPDATE nem DELETE nessas tabelas | Os invariantes I1 a I7 passam a valer por construção, mesmo que uma tela tenha defeito. O projeto já tem maturidade em PL/pgSQL. Custo: a regra de estoque fica em SQL e o restante em TypeScript |
 | E2 | A camada de servidor em TypeScript valida a entrada, verifica a permissão, chama a função e traduz o erro. Cadastros (produtos, domínios, usuários, rascunho de compra) são escritos por ela diretamente | Mantém a camada de domínio isolada |
-| E3 | Exclusão física não existe: cadastros são desativados | Menos caminhos a testar; nenhum histórico é perdido |
+| E3 | Exclusão física não existe: cadastros são desativados. A única exceção é o anexo de consignatário, que é removido de fato (RN-121) | Menos caminhos a testar; nenhum histórico é perdido. Um contrato removido por engano não deve continuar guardado |
 | E4 | O desconto não é armazenado: é a diferença entre o preço de tabela e o preço praticado do item. Desconto sobre o total da venda fica fora | Evita dois campos que podem divergir |
 | E5 | A confirmação de compra dispensa chave de idempotência: a passagem de RASCUNHO para CONFIRMADA, feita com bloqueio da linha, já impede a confirmação dupla. A chave continua obrigatória na venda | Refina o invariante I9 |
 | E7 | Forma de pagamento, agrupamento por modelo, fotos e clientes ficam fora. Locais de estoque entram só como atributo do produto, para a consignação (seção 6). O preço do ouro entra (3.7A) | Dependem de definições do proprietário |
-| E8 | O nome da pessoa com quem a peça está consignada é guardado na aplicação, mas nunca sai dela: o papel de leitura do DW não enxerga essa coluna (seção 6A) | O painel de indicadores do Grafana é público |
+| E8 | Os dados das pessoas com quem as peças ficam consignadas (nome, CPF, contato e contrato) são guardados na aplicação, mas nunca saem dela: o papel de leitura do DW não enxerga o cadastro de consignatários nem a ligação do produto com ele (seção 6A) | O painel de indicadores do Grafana é público |
 | E9 | A importação lê o XLSX em Node.js, com a biblioteca ExcelJS, dentro de `web/`, e não em Python | Um único projeto e uma única sessão de código; o prazo não comporta uma segunda cadeia de ferramentas |
 | E10 | Compras e consultas operacionais ficam para uma versão posterior. As consultas são cobertas pelos painéis de indicadores (seção 3.8) | Escopo da primeira versão |
 | E11 | O catálogo de ouro (CLS) é importado com todas as peças em estoque, saldo 1, sem valor nem data de aquisição; o tamanho só existe em anéis; cada peça tem índice de preço; o preço do ouro é registrado pelo cliente e gera preço sugerido; associação e ticket médio só valem com vendas da aplicação e estão fora dos painéis enquanto não houver essas vendas (3.8) | Regras de negócio da joalheria |
@@ -57,6 +57,8 @@ Dois perfis: **Administrador** e **Vendedor**. A permissão é verificada na cam
 | Relatórios (painel e gráficos do DW) | Sim | Não (a confirmar) |
 | Indicadores | Sim | Sim |
 | Materiais, categorias e subcategorias | Sim | Não |
+| Consignatários (cadastro, CPF, contato e contratos) | Sim | Não; vê só o nome da pessoa no estoque (RN-118) |
+| Locais de estoque (cadastro) e mudança de peças em lote | Sim | Não; vê o local de cada peça e filtra por ele |
 | Usuários e configurações | Sim | Não |
 
 ## 3. Regras de negócio e critérios de aceite
@@ -92,7 +94,43 @@ Cada regra tem um identificador. Os critérios de aceite (CA) viram testes nas t
 - **RN-23 Edição.** Toda alteração grava em auditoria os valores de antes e de depois.
 - **RN-24 Desativação.** Só com saldo zero (a confirmar). Produto inativo não pode ser vendido, comprado nem movimentado, e pode ser reativado.
   - CA: desativar um produto com saldo é recusado, com mensagem clara.
-- **RN-25 Busca.** Por código (início) ou descrição (qualquer trecho), com filtros de material, categoria, situação e "somente com saldo".
+- **RN-25 Busca.** Por código (início) ou descrição (qualquer trecho), com filtros de material, categoria, local (do cadastro de locais, RN-128), consignatário (RN-123), situação e "somente com saldo".
+
+### 3.3A Consignatários
+
+O proprietário consigna peças do estoque a terceiros. Essas pessoas ficam num cadastro próprio, e o produto com local Consignado aponta para uma delas. A pessoa consignatária não tem acesso ao sistema.
+
+- **RN-116 Cadastro.** Só o nome é obrigatório (sem espaços nas pontas, até 120 caracteres). CPF, telefone, endereço, observação e contrato são opcionais. A ficha e a lista mostram o aviso "cadastro incompleto" enquanto faltar CPF, telefone, endereço ou contrato anexado.
+- **RN-117 CPF.** Aceito com ou sem máscara e gravado só com os 11 dígitos. Os dígitos verificadores são conferidos na tela, no servidor e no banco (função `app.cpf_valido`); sequências de um só dígito repetido são recusadas. Único quando informado.
+  - CA: CPF inválido ou já usado por outra pessoa é recusado, com mensagem clara.
+- **RN-118 Acesso e privacidade.** Só o administrador acessa o cadastro, a ficha e os anexos. O vendedor vê o nome da pessoa no estoque ("Consignado – Nome"), nunca CPF, telefone, endereço, observação nem contrato. Nomes e CPF nunca vão para o Data Warehouse (seção 6A).
+- **RN-119 Lista.** Nome, telefone, quantidade de peças consignadas no momento (local Consignado e saldo maior que zero), aviso de cadastro incompleto e situação. Busca por nome (qualquer trecho) e por CPF (com ou sem máscara). Por padrão, só os ativos.
+- **RN-120 Ficha.** Dados com o CPF formatado, peças consignadas no momento (código, descrição e link para o produto) e anexos.
+- **RN-121 Anexos.** Vários por pessoa, em PDF, JPG ou PNG, até 10 MB cada, guardados no próprio banco (entram no backup). O tipo é conferido pelos primeiros bytes do arquivo (assinatura) e tem de combinar com a extensão do nome; o banco repete a conferência da assinatura e do tamanho. O arquivo é aberto ou baixado por uma rota do servidor que confere a permissão e envia `Content-Disposition` e `X-Content-Type-Options: nosniff`. A remoção pede confirmação e apaga o arquivo (exceção a E3).
+  - CA: arquivo com assinatura diferente de PDF, JPG ou PNG, ou acima de 10 MB, é recusado.
+- **RN-122 Peça consignada.** Local Consignado se e somente se a peça apontar para um consignatário. No cadastro e na edição do produto, o local Consignado mostra a lista dos consignatários ativos, por nome, obrigatória, e o link "+ Cadastrar consignatário", que volta ao produto com a pessoa já escolhida. A regra vale na tela, no servidor e no banco.
+- **RN-123 Consulta do estoque.** Na lista de produtos e no detalhe da peça com saldo, o local aparece como "Consignado – Nome da pessoa", para administrador e vendedor; no detalhe, para o administrador, o nome é link para a ficha. A lista de produtos tem o filtro "Consignado com", que combina com os demais (com "somente com saldo", mostra as peças que estão com a pessoa agora).
+- **RN-124 Inativação.** Não há exclusão: a pessoa é inativada e pode ser reativada. Inativar é recusado, com mensagem clara, enquanto a pessoa tiver peça consignada com saldo (o banco repete a regra).
+- **RN-125 Pessoa inativa.** Não aparece na escolha do produto, mas continua nas peças antigas e no histórico. A peça cuja pessoa foi inativada continua editável, com a pessoa atual selecionada; não é possível escolher outra pessoa inativa.
+- **RN-126 Auditoria.** Criação, edição, inativação, reativação e cada anexo enviado ou removido vão para a auditoria com antes e depois. O CPF aparece mascarado (`***.456.789-**`). Do anexo, só nome, tipo e tamanho; o conteúdo nunca entra na auditoria.
+- **RN-127 Nomes já digitados e importação.** Os nomes que existiam no texto livre do produto foram migrados: um consignatário por nome diferente (sem diferenciar maiúsculas e sem espaços nas pontas, com a grafia da peça mais antiga), e as peças passaram a apontar para ele; se alguma peça consignada ficasse sem pessoa, a migração seria desfeita. Na importação das planilhas (seção 6), a linha consignada usa o consignatário ativo de mesmo nome ou cria um.
+
+### 3.3B Locais de estoque e mudança em lote
+
+Os locais onde as peças ficam guardadas são um cadastro do administrador. O proprietário também leva várias peças de um lugar para outro de uma vez, por exemplo as peças que estavam com um consignatário de volta para o Armário.
+
+- **RN-128 Cadastro de locais.** Nome obrigatório, único sem diferenciar maiúsculas, sem espaços nas pontas e com até 60 caracteres. O administrador cria, renomeia, inativa e reativa; não há exclusão. Os cinco locais anteriores (Estoque, Armário, Maleta 1, Maleta 2 e Consignado) viraram registros com os mesmos nomes, e nenhuma peça mudou de lugar. A peça guarda o nome do local, ligado ao cadastro por chave estrangeira em cascata: renomear o local atualiza as peças. A tela avisa: "Não use nome de pessoa como nome de local: o nome vai para os relatórios."
+- **RN-129 Consignado.** O local Consignado é o único com a marca de consignação. Não pode ser renomeado, inativado nem perder a marca, e nenhum outro local ganha a marca (o banco repete a regra). Continua exigindo a pessoa (RN-122).
+- **RN-130 Local inativo.** Some das listas de escolha (cadastro do produto, destino da mudança em lote), mas continua nas peças que ainda o têm. Não pode ser atribuído a uma peça que não o tinha; a peça que já está nele continua editável. O banco repete a regra.
+- **RN-131 Inativação.** Recusada, com mensagem clara, enquanto houver peça com saldo no local (o banco repete a regra).
+  - CA: inativar um local com uma peça com saldo é recusado; depois que a peça sai, é aceito.
+- **RN-132 Origem e destino.** A tela "Mover peças" oferece como origem os locais ativos (e um inativo que ainda tenha peça com saldo) e "Consignado – Pessoa" para cada pessoa com peça consignada com saldo; como destino, os locais ativos e "Consignado – Pessoa" para cada pessoa ativa. O local Consignado nunca aparece sozinho.
+- **RN-133 Lista e confirmação.** Escolhidos origem e destino, aparecem as peças ativas com saldo na origem (código e descrição), todas marcadas, com "marcar/desmarcar todas". A confirmação mostra o total ("Mover 100 peças de Consignado – João para Armário?"), e a mensagem de sucesso, a quantidade movida. Cada peça conta uma vez, mesmo no modo `QUANTIDADE`: o produto inteiro muda de local.
+- **RN-134 Só o local muda.** A mudança troca o local (e a pessoa, no Consignado) e não altera o saldo: não é movimentação de estoque. A peça guarda o momento da última mudança de local ou de pessoa, mostrado no detalhe como "Último local alterado em …". Renomear um local não conta como mudança.
+- **RN-135 Tudo ou nada.** A gravação é uma transação única, com as peças bloqueadas: ou todas as peças marcadas mudam, ou nenhuma. É recusada se alguma peça não estiver mais na origem, não tiver saldo ou estiver inativa, se a origem for igual ao destino, se o destino estiver inativo ou se o destino for o Consignado sem pessoa ativa.
+  - CA: com uma peça que já saiu da origem, a mudança é recusada e nenhuma peça muda.
+- **RN-136 Auditoria.** Uma entrada da operação (`MOVER_PECAS`: origem, destino, quantidade e usuário) e, para cada peça, uma entrada (`MUDAR_LOCAL`) com o local e a pessoa (por identificador) de antes e de depois, ligada à da operação. Criar, renomear, inativar e reativar locais também vão para a auditoria.
+- **RN-137 Acesso e atalhos.** Cadastro e mudança em lote são só do administrador (permissão `locais.gerenciar`). A tela Produtos tem o botão "Mover peças"; a ficha do consignatário com peças tem "Devolver peças", que abre a tela com a pessoa já escolhida como origem.
 
 ### 3.4 Estoque
 
@@ -157,7 +195,7 @@ Cada regra tem um identificador. Os critérios de aceite (CA) viram testes nas t
 
 ### 3.9 Auditoria
 
-- **RN-80** São registrados: login com sucesso e com falha, saída, criação e alteração de usuário, redefinição de senha, alteração de cadastros de domínio, de produto e de configuração. As operações de estoque já deixam o seu próprio registro imutável.
+- **RN-80** São registrados: login com sucesso e com falha, saída, criação e alteração de usuário, redefinição de senha, alteração de cadastros de domínio, de produto, de consignatário (e anexos), de locais de estoque, a mudança de peças em lote (RN-136) e a alteração de configuração. As operações de estoque já deixam o seu próprio registro imutável.
 - **RN-81** O registro guarda quem, quando, a ação, a entidade e os valores de antes e depois, sem senha nem hash. Só o administrador consulta.
 
 ### 3.10 Indicadores e escolha do formato de visualização
@@ -187,7 +225,7 @@ Banco `nobreza_app` (dados reais) e `nobreza_app_teste` (testes), separados de `
 | Papel | Uso | Privilégios |
 |---|---|---|
 | `nobreza_migracao` | Dono do esquema; aplica migrations | Todos, no esquema `app` |
-| `nobreza_aplicacao` | Conexão da aplicação | SELECT em tudo; INSERT e UPDATE nos cadastros, sessão, auditoria (só INSERT), configuração e rascunho de compra; EXECUTE nas funções de estoque. **Sem** escrita direta em `venda`, `venda_item`, `movimentacao_estoque` e `saldo_estoque` |
+| `nobreza_aplicacao` | Conexão da aplicação | SELECT em tudo; INSERT e UPDATE nos cadastros, sessão, auditoria (só INSERT), configuração e rascunho de compra; INSERT e DELETE nos anexos de consignatário (RN-121); INSERT (nome) e UPDATE (nome e situação) em `local_estoque`, sem mudar a marca de consignação; EXECUTE nas funções de estoque. **Sem** escrita direta em `venda`, `venda_item`, `movimentacao_estoque` e `saldo_estoque` |
 
 O papel de leitura para o ETL fica para a etapa A8. A aplicação nunca se conecta como `postgres`.
 
@@ -434,6 +472,60 @@ Erros de negócio são sinalizados com códigos próprios, que a camada de servi
 
 Variáveis de ambiente (nunca versionadas com valor): `DATABASE_URL` (papel da aplicação), `DATABASE_URL_MIGRACAO`, `DATABASE_URL_TESTE`, `DATABASE_URL_TESTE_MIGRACAO` `DATABASE_URL_LEITURA_DW` (papel de leitura do ETL), `PAINEL_URL` (link público do painel do Grafana) e `DW_DATABASE_URL` (leitura do DW com o papel `bi_leitura`, para os gráficos da tela Relatórios).
 
+### 4.6 Consignatários
+
+```sql
+create table app.consignatario (
+  id            bigint generated always as identity primary key,
+  nome          text not null check (nome <> '' and nome = btrim(nome) and length(nome) <= 120),
+  cpf           text unique check (app.cpf_valido(cpf)),
+  telefone      text,     -- até 40 caracteres
+  endereco      text,     -- até 300
+  observacao    text,     -- até 1000
+  ativo         boolean not null default true,
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+
+create table app.consignatario_anexo (
+  id               bigint generated always as identity primary key,
+  consignatario_id bigint not null references app.consignatario,
+  nome_arquivo     text not null,
+  tipo             text not null check (tipo in ('application/pdf', 'image/jpeg', 'image/png')),
+  tamanho_bytes    integer not null check (tamanho_bytes between 1 and 10485760),
+  conteudo         bytea not null,  -- assinatura conferida de acordo com o tipo
+  enviado_em       timestamptz not null default now(),
+  enviado_por      bigint not null references app.usuario
+);
+
+alter table app.produto
+  add column consignatario_id bigint references app.consignatario,
+  add check ((local_estoque is not distinct from 'Consignado') = (consignatario_id is not null));
+```
+
+Gatilhos: o produto só passa a apontar para um consignatário ativo (RN-125), e a inativação de quem tem peça consignada com saldo é recusada (RN-124).
+
+### 4.7 Locais de estoque
+
+```sql
+create table app.local_estoque (
+  id            bigint generated always as identity primary key,
+  nome          text not null unique check (nome <> '' and nome = btrim(nome) and char_length(nome) <= 60),
+  consignado    boolean not null default false check (not consignado or nome = 'Consignado'),
+  ativo         boolean not null default true,
+  criado_em     timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+-- Únicos: lower(nome); no máximo um local com consignado = true.
+
+alter table app.produto
+  -- substitui o CHECK da lista fixa de locais
+  add foreign key (local_estoque) references app.local_estoque (nome) on update cascade,
+  add column local_alterado_em timestamptz;  -- RN-134, preenchida pelo gatilho
+```
+
+Gatilhos: o local Consignado não é renomeado, inativado nem perde a marca (RN-129); um local com peça com saldo não é inativado (RN-131); a peça só passa a um local ativo (RN-130) e guarda o momento da mudança de local ou de pessoa, sem contar a atualização em cascata de um local renomeado (RN-134). A mudança em lote (RN-135) é feita pelo servidor numa única transação: bloqueia o destino e as peças (em ordem de id), confere todas, atualiza o local e grava a auditoria.
+
 ## 5. Telas e navegação
 
 Interface em português do Brasil, valores em reais e datas no formato dia/mês/ano, no fuso de São Paulo. Largura mínima de 360 px. No celular, a navegação fica num menu recolhido; no desktop, numa barra lateral. | Rota | Tela | Conteúdo | Situação |
@@ -445,11 +537,16 @@ Interface em português do Brasil, valores em reais e datas no formato dia/mês/
 | `/indicadores` | Indicadores | Vendas por mês, estoque por categoria e por material, com seletor de formato e formato recomendado (3.10) | Implementada |
 | `/admin/usuarios` | Usuários | Lista, criar, editar, desativar, redefinir senha | Implementada |
 | `/admin/cadastros` | Cadastros | Materiais, categorias e subcategorias | Implementada |
+| `/admin/locais` | Locais de estoque | Lista com peças com saldo e situação; criar, renomear, inativar e reativar (RN-128 a RN-131) | Implementada |
 | `/admin/configuracoes` | Configurações | Parâmetros de 4.5 | Implementada |
 | `/admin/auditoria` | Auditoria | Lista filtrável por período, usuário e entidade | Implementada |
-| `/produtos` | Produtos | Busca e filtros de RN-25; lista com código, descrição, categoria, saldo e preço | Implementada |
+| `/produtos` | Produtos | Busca e filtros de RN-25; lista com código, descrição, categoria, saldo, local e preço | Implementada |
 | `/produtos/novo`, `/produtos/[id]/editar` | Cadastro de produto | Campos de RN-21; saldo inicial opcional no cadastro novo | Implementada |
-| `/produtos/[id]` | Detalhe do produto | Dados, saldo e histórico de RN-37 | Implementada |
+| `/produtos/[id]` | Detalhe do produto | Dados, saldo (com "Consignado – Nome", RN-123), último local alterado (RN-134) e histórico de RN-37 | Implementada |
+| `/produtos/mover` | Mover peças | Origem e destino, lista das peças marcadas, confirmação com o total (RN-132 a RN-135) | Implementada |
+| `/consignatarios` | Consignatários | Lista com busca por nome e CPF e situação (RN-119) | Implementada |
+| `/consignatarios/novo`, `/consignatarios/[id]/editar` | Cadastro de consignatário | Nome, CPF, telefone, endereço e observação (RN-116, RN-117) | Implementada |
+| `/consignatarios/[id]` | Ficha do consignatário | Dados, peças consignadas com o atalho "Devolver peças" (RN-137), anexos, inativar e reativar (RN-120, RN-121, RN-124) | Implementada |
 | `/estoque/movimentar` | Saída ou ajuste | Produto, tipo, quantidade, data e motivo | Implementada |
 | `/vendas/nova` | Nova venda | Busca de produto, lista de itens com quantidade e preço, total, data e confirmar | Implementada |
 | `/vendas`, `/vendas/[id]` | Vendas | Lista por período; detalhe com itens e cancelamento | Implementada |
@@ -484,7 +581,7 @@ A aplicação começa com os dados reais das planilhas de `data/raw/`. A importa
 | LOCAL DO ESTOQUE | Situação | Saldo | Local na aplicação |
 |---|---|---|---|
 | ESTOQUE, ARMARIO, MALETA 1, 2 MALETA, "novo" | Em estoque | 1 (implantação) | O mesmo, normalizado: Estoque, Armário, Maleta 1, Maleta 2 |
-| Nome de pessoa | Consignada | 1 (implantação) | Consignado, com o nome em `consignado_com` |
+| Nome de pessoa | Consignada | 1 (implantação) | Consignado, ligada ao consignatário com esse nome (RN-127) |
 | VENDIDO | Vendida, com ou sem data de venda. Sem data, não gera histórico de venda nem ocorrência de revisão | 0 | — |
 | "sumiu" | Perdida | 0 | — |
 | Vazio | A revisar (a confirmar) | 0 | — |
@@ -510,9 +607,9 @@ alter table app.produto
   add column indice_preco    numeric(14,4) check (indice_preco > 0),
   add column valor_aquisicao numeric(14,2) check (valor_aquisicao >= 0),
   add column data_aquisicao  date,
-  add column local_estoque  text check (local_estoque in ('Estoque', 'Armário', 'Maleta 1', 'Maleta 2', 'Consignado')),
-  add column consignado_com text,
-  add check ((local_estoque = 'Consignado') = (consignado_com is not null));
+  add column local_estoque  text check (local_estoque in ('Estoque', 'Armário', 'Maleta 1', 'Maleta 2', 'Consignado'));
+-- A pessoa da peça consignada: produto.consignatario_id (seção 4.6).
+-- A lista fixa de locais deu lugar ao cadastro de locais (seção 4.7).
 
 create table app.importacao_lote (
   id            bigint generated always as identity primary key,
@@ -565,7 +662,7 @@ create table app.venda_historica (
 
 `preco_ouro` é imutável (gatilho que recusa UPDATE e DELETE). Um gatilho em `produto` recusa `tamanho` preenchido quando a categoria não usa tamanho, e `data_aquisicao` futura. A função `app.preco_sugerido(produto_id, data)` implementa RN-68.
 
-`local_original` guarda o texto da planilha e pode conter nome de pessoa: é dado pessoal, lido só pela aplicação e **nunca** exportado ao DW. `local_estoque` e `consignado_com` podem ser alterados pelo administrador na edição do produto, com auditoria. Transferência entre locais como movimentação fica fora do escopo.
+`local_original` guarda o texto da planilha e pode conter nome de pessoa: é dado pessoal, lido só pela aplicação e **nunca** exportado ao DW. `local_estoque` e o consignatário podem ser alterados pelo administrador na edição do produto ou em lote (3.3B), com auditoria. A mudança de local não é movimentação de estoque e não altera o saldo (RN-134).
 
 ### 6.5 Leitura dos arquivos
 
@@ -573,7 +670,7 @@ O comando `npm run importar:planilhas -- <caminho do XLSX>` lê o arquivo com a 
 
 ## 6A. Papel de leitura para o DW
 
-Papel `nobreza_leitura_dw`, somente SELECT nas tabelas de `app` e EXECUTE em `app.preco_sugerido`, **exceto** as colunas `consignado_com` e `local_original` e as tabelas de usuário, sessão e auditoria. É usado pelo ETL do DW real. A exclusão por coluna garante que nenhum nome de pessoa chega ao DW nem ao painel público.
+Papel `nobreza_leitura_dw`, somente SELECT nas tabelas de `app` e EXECUTE em `app.preco_sugerido`, **exceto** as tabelas de consignatários (`consignatario` e `consignatario_anexo`), as colunas `produto.consignatario_id`, `produto.local_alterado_em` e `produto_origem.local_original` e as tabelas de usuário, sessão e auditoria. De `local_estoque` lê só `id`, `nome` e `consignado`: a extração leva ao DW o nome do local cadastrado, e a peça consignada só como "Consignado", sem a pessoa. É usado pelo ETL do DW real. A exclusão por tabela e por coluna garante que nenhum nome de pessoa nem CPF chega ao DW nem ao painel público; o script do ETL recusa a execução se o papel puder ler qualquer uma delas.
 
 ## 7. Testes
 

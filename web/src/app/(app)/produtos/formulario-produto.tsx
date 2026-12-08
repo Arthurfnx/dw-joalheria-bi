@@ -1,9 +1,11 @@
 "use client";
 
 // Formulário de cadastro e edição de produto (RN-21). O tamanho só aparece
-// quando a categoria usa tamanho (RN-21A); o nome de quem está com a peça só
-// quando o local é Consignado. O servidor e o banco repetem as duas regras.
+// quando a categoria usa tamanho (RN-21A); a escolha de com quem a peça está,
+// só quando o local é Consignado (RN-122). Os locais vêm do cadastro (RN-128).
+// O servidor e o banco repetem as regras.
 
+import Link from "next/link";
 import { useState } from "react";
 import { FormularioAcao } from "@/componentes/formulario-acao";
 import { Campo, GrupoCampo, Selecao } from "@/componentes/ui";
@@ -32,16 +34,17 @@ export interface ValoresProduto {
   valorAquisicao: string;
   dataAquisicao: string;
   localEstoque: string;
-  consignadoCom: string;
+  consignatarioId: string;
 }
 
 export const PRODUTO_VAZIO: ValoresProduto = {
   codigo: "", descricao: "", materialId: "", categoriaId: "", subcategoriaId: "", modoControle: "UNITARIO",
   pesoGramas: "", tamanho: "", pedras: "", precoVenda: "", estoqueMinimo: "", observacao: "", indicePreco: "",
-  valorAquisicao: "", dataAquisicao: "", localEstoque: "Estoque", consignadoCom: "",
+  valorAquisicao: "", dataAquisicao: "", localEstoque: "Estoque", consignatarioId: "",
 };
 
-const LOCAIS = ["Estoque", "Armário", "Maleta 1", "Maleta 2", "Consignado"];
+/** RN-129: o local da consignação tem nome fixo. */
+const LOCAL_CONSIGNADO = "Consignado";
 
 export function FormularioProduto({
   acao,
@@ -49,6 +52,9 @@ export function FormularioProduto({
   materiais,
   categorias,
   subcategorias,
+  consignatarios,
+  locais,
+  caminhoDoFormulario,
   novo,
   codigoTravado,
   hoje,
@@ -58,6 +64,12 @@ export function FormularioProduto({
   materiais: Opcao[];
   categorias: (Opcao & { usaTamanho: boolean })[];
   subcategorias: (Opcao & { categoriaId: string })[];
+  /** Consignatários ativos; a pessoa atual da peça entra mesmo se inativa (RN-125). */
+  consignatarios: Opcao[];
+  /** Nomes dos locais ativos; o local atual da peça entra mesmo se inativo (RN-130). */
+  locais: { nome: string; rotulo: string }[];
+  /** Caminho desta tela, para o cadastro de consignatário voltar a ela. */
+  caminhoDoFormulario: string;
   novo: boolean;
   /** RN-20 e RN-22: com movimentação, código e modo não mudam. */
   codigoTravado: boolean;
@@ -134,13 +146,25 @@ export function FormularioProduto({
         <GrupoCampo rotulo="Local" htmlFor="localEstoque">
           <Selecao id="localEstoque" name="localEstoque" value={local} onChange={(e) => setLocal(e.target.value)}>
             <option value="">Sem local</option>
-            {LOCAIS.map((l) => <option key={l} value={l}>{l}</option>)}
+            {locais.map((l) => <option key={l.nome} value={l.nome}>{l.rotulo}</option>)}
           </Selecao>
         </GrupoCampo>
-        {local === "Consignado" ? (
-          <GrupoCampo rotulo="Consignado com" htmlFor="consignadoCom">
-            <Campo id="consignadoCom" name="consignadoCom" defaultValue={valores.consignadoCom} required maxLength={120} />
-          </GrupoCampo>
+        {local === LOCAL_CONSIGNADO ? (
+          <div className="min-w-0">
+            <GrupoCampo rotulo="Consignado com" htmlFor="consignatarioId">
+              <Selecao id="consignatarioId" name="consignatarioId" defaultValue={valores.consignatarioId} required>
+                <option value="" disabled>Escolha a pessoa</option>
+                {consignatarios.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+              </Selecao>
+            </GrupoCampo>
+            <Link
+              href={`/consignatarios/novo?voltar=${encodeURIComponent(caminhoDoFormulario)}`}
+              className="mt-1 inline-block text-sm text-primaria hover:underline"
+            >
+              + Cadastrar consignatário
+            </Link>
+            <p className="text-xs text-texto-suave">Ao cadastrar, você volta para este produto com a pessoa escolhida; os outros campos são preenchidos de novo.</p>
+          </div>
         ) : null}
         <div className="sm:col-span-2">
           <GrupoCampo rotulo="Pedras" htmlFor="pedras">

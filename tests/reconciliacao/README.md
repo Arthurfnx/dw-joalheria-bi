@@ -75,4 +75,4 @@ de **Atualizar** no Power BI Desktop. Conferências complementares do DW real em
 | Script | O que confere |
 |---|---|
 | `tests/dw_real/conferir_demo_intacto.ps1` | Objetos, linhas e definições dos esquemas `*_demo` antes × depois das migrations reais (`-Gravar` / `-Comparar`) |
-| `tests/dw_real/conferir_sem_nomes.ps1` | Nenhum nome de `consignado_com` em `staging`, `dw` e `bi` (comparação por md5, sem imprimir nomes) |
+| `tests/dw_real/conferir_sem_nomes.ps1` | Nenhum nome nem CPF de `app.consignatario` em `staging`, `dw` e `bi` (comparação por md5, sem imprimir nomes) |

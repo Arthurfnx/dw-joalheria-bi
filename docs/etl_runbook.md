@@ -30,7 +30,7 @@ $env:DW_ARQUIVO_ENV='<caminho do .env.dw_azure>'; powershell -ExecutionPolicy By
 
 | Etapa | Efeito |
 |---|---|
-| 1. Conferência do papel de origem | Recusa a execução se o papel de origem for superusuário ou puder ler `consignado_com`, `local_original` ou `app.usuario` |
+| 1. Conferência do papel de origem | Recusa a execução se o papel de origem for superusuário ou puder ler `app.consignatario`, `app.consignatario_anexo`, `local_original` ou `app.usuario` |
 | 2. `audit.iniciar_execucao()` | Abre a execução e devolve o seu número |
 | 3. Extração | Lê `nobreza_app` numa transação REPEATABLE READ e grava CSV em `data/processed/etl_app/` (ignorada pelo Git), com a contagem de linhas de cada tabela de origem |
 | 4. Staging | `staging.esvaziar()` e cópia de cada CSV, com conferência do cabeçalho |

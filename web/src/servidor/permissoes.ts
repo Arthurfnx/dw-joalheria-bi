@@ -17,6 +17,8 @@ export const PERMISSOES = [
   "auditoria.consultar",
   "produtos.consultar",
   "produtos.gerenciar",
+  "consignatarios.gerenciar",
+  "locais.gerenciar",
   "estoque.movimentar",
   "custos.ver",
   "preco_ouro.gerenciar",
@@ -29,7 +31,8 @@ export type Permissao = (typeof PERMISSOES)[number];
 
 const MATRIZ: Record<Perfil, ReadonlySet<Permissao>> = {
   ADMINISTRADOR: new Set(PERMISSOES),
-  // Seção 2: o vendedor consulta produtos e saldos, sem custos nem consignado_com.
+  // Seção 2: o vendedor consulta produtos e saldos, sem custos. Da pessoa com quem
+  // a peça está consignada, vê só o nome; o cadastro de consignatários é do administrador (RN-118).
   // Registra vendas e consulta todas; cancelar é só do administrador (RN-45).
   VENDEDOR: new Set<Permissao>([
     "inicio.ver",
@@ -75,7 +78,10 @@ const PERMISSAO_POR_ROTA: ReadonlyArray<readonly [string, Permissao]> = [
   ["/admin/auditoria", "auditoria.consultar"],
   ["/admin/preco-ouro", "preco_ouro.gerenciar"],
   ["/admin/importacao", "importacao.consultar"],
+  ["/admin/locais", "locais.gerenciar"],
   ["/produtos/novo", "produtos.gerenciar"],
+  ["/produtos/mover", "locais.gerenciar"],
+  ["/consignatarios", "consignatarios.gerenciar"],
   ["/estoque/movimentar", "estoque.movimentar"],
   ["/produtos", "produtos.consultar"],
   ["/vendas/nova", "vendas.registrar"],

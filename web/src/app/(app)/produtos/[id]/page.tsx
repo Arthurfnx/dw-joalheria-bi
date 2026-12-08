@@ -7,7 +7,7 @@ import { Aviso, Cartao, Etiqueta } from "@/componentes/ui";
 import { bdAplicacao } from "@/servidor/bd/conexao";
 import { ErroNaoEncontrado, ErroValidacao } from "@/servidor/erros";
 import { temPermissao } from "@/servidor/permissoes";
-import { obterProduto } from "@/servidor/servicos/produtos";
+import { LOCAL_CONSIGNADO, obterProduto } from "@/servidor/servicos/produtos";
 import { formatarData, formatarDataHora, formatarDecimal, formatarReais } from "@/web/formatacao";
 import { exigirAcessoRota } from "@/web/sessao";
 
@@ -50,6 +50,7 @@ export default async function PaginaProduto({
   const { produto: p, movimentacoes, vendasHistoricas, origem, faltaPrecoSugerido, veCustos } = dados;
   const podeGerenciar = temPermissao(ator.perfil, "produtos.gerenciar");
   const podeMovimentar = temPermissao(ator.perfil, "estoque.movimentar");
+  const veConsignatarios = temPermissao(ator.perfil, "consignatarios.gerenciar");
 
   return (
     <div className="space-y-4">
@@ -80,13 +81,29 @@ export default async function PaginaProduto({
           {p.saldo > 0 ? (
             <p className="text-sm text-texto-suave">
               {p.local_estoque ?? "Sem local"}
-              {p.local_estoque === "Consignado" && p.consignado_com ? ` com ${p.consignado_com}` : ""}
+              {/* RN-123: o nome aparece para os dois perfis; o link para a ficha, só para quem a acessa. */}
+              {p.local_estoque === LOCAL_CONSIGNADO && p.consignatarioNome ? (
+                <>
+                  {" – "}
+                  {veConsignatarios ? (
+                    <Link href={`/consignatarios/${p.consignatario_id}`} className="text-primaria hover:underline">
+                      {p.consignatarioNome}
+                    </Link>
+                  ) : (
+                    p.consignatarioNome
+                  )}
+                </>
+              ) : null}
             </p>
           ) : (
             <p className="text-sm text-texto-suave">
               Sem saldo{p.local_estoque ? ` · último local: ${p.local_estoque}` : ""}
             </p>
           )}
+          {/* RN-134: momento da última mudança de local (ou de pessoa, no Consignado). */}
+          {p.local_alterado_em ? (
+            <p className="mt-1 text-xs text-texto-suave">Último local alterado em {formatarDataHora(p.local_alterado_em)}</p>
+          ) : null}
         </Cartao>
         <Cartao>
           <p className="text-xs text-texto-suave">Preço de venda</p>

@@ -16,6 +16,9 @@ export function proxy(requisicao: NextRequest) {
   return NextResponse.next();
 }
 
+// O envio de anexo (POST /consignatarios/<id>/anexos) fica fora: o proxy guarda
+// uma cópia do corpo e a corta em 10 MB, menos que um anexo no limite com o
+// envelope do formulário. A própria rota confere a sessão e a permissão.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|consignatarios/[^/]+/anexos/?$).*)"],
 };

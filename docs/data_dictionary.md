@@ -26,7 +26,7 @@ O Data Warehouse real, no banco `dw_joalheria` do Azure, tem a **mesma estrutura
 **Diferenças em relação ao ambiente demonstrativo:**
 
 - `origem_dado` vale `PLANILHA` (importado das planilhas) ou `APLICACAO` (registrado no sistema), nunca `SINTETICO_DEMO`.
-- `dim_produto` traz também subcategoria, modo de controle, local do estoque (o local "Consignado" aparece **sem** o nome da pessoa), situação ativa, preço de venda, preço sugerido atual (regra RN-68), valor e data de aquisição. Índice de preço, peso, valor e data de aquisição podem estar vazios.
+- `dim_produto` traz também subcategoria, modo de controle, local do estoque (o nome do local cadastrado na aplicação, até 60 caracteres; o local "Consignado" aparece **sem** o nome da pessoa), situação ativa, preço de venda, preço sugerido atual (regra RN-68), valor e data de aquisição. Índice de preço, peso, valor e data de aquisição podem estar vazios.
 - `fato_venda_item` tem `valor_simbolico` (venda de R$ 0,01), `entra_faturamento` e `valor_faturado`: vendas simbólicas e sem valor contam em `quantidade_vendida`, mas não em `valor_faturado`.
 - Nenhuma tabela ou view do DW real tem nome de pessoa (verificação PRV-01).
 

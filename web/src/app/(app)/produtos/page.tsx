@@ -5,7 +5,9 @@ import { bdAplicacao } from "@/servidor/bd/conexao";
 import { ErroValidacao } from "@/servidor/erros";
 import { temPermissao } from "@/servidor/permissoes";
 import { listarOpcoesDeCadastro } from "@/servidor/servicos/cadastros";
-import { buscarProdutos, LIMITE_BUSCA_PRODUTOS, LOCAIS_ESTOQUE, type ProdutoDaLista } from "@/servidor/servicos/produtos";
+import { listarConsignatariosParaFiltro } from "@/servidor/servicos/consignatarios";
+import { listarLocaisParaProduto } from "@/servidor/servicos/locais";
+import { buscarProdutos, LIMITE_BUSCA_PRODUTOS, type ProdutoDaLista } from "@/servidor/servicos/produtos";
 import { formatarReais } from "@/web/formatacao";
 import { exigirAcessoRota } from "@/web/sessao";
 
@@ -24,8 +26,13 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
     situacao: texto(p.situacao),
     comSaldo: texto(p.comSaldo),
     local: texto(p.local),
+    consignatarioId: texto(p.consignatarioId),
   };
-  const opcoes = await listarOpcoesDeCadastro(bdAplicacao(), ator);
+  const [opcoes, consignatarios, locais] = await Promise.all([
+    listarOpcoesDeCadastro(bdAplicacao(), ator),
+    listarConsignatariosParaFiltro(bdAplicacao(), ator),
+    listarLocaisParaProduto(bdAplicacao(), ator),
+  ]);
   let produtos: ProdutoDaLista[] = [];
   let limiteAtingido = false;
   let erro: string | null = null;
@@ -36,6 +43,7 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
     erro = e.message;
   }
   const podeGerenciar = temPermissao(ator.perfil, "produtos.gerenciar");
+  const podeMover = temPermissao(ator.perfil, "locais.gerenciar");
 
   return (
     <>
@@ -49,15 +57,22 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
         >
           Produtos
         </TituloPagina>
-        {podeGerenciar ? (
-          <Link href="/produtos/novo" className="inline-flex min-h-12 items-center rounded-md bg-primaria px-6 text-base font-semibold text-primaria-texto hover:bg-primaria-escura">
-            + Cadastrar produto
-          </Link>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {podeMover ? (
+            <Link href="/produtos/mover" className="inline-flex min-h-12 items-center rounded-md border border-borda bg-superficie px-5 text-base font-medium hover:bg-fundo">
+              Mover peças
+            </Link>
+          ) : null}
+          {podeGerenciar ? (
+            <Link href="/produtos/novo" className="inline-flex min-h-12 items-center rounded-md bg-primaria px-6 text-base font-semibold text-primaria-texto hover:bg-primaria-escura">
+              + Cadastrar produto
+            </Link>
+          ) : null}
+        </div>
       </div>
 
       <Cartao className="mb-4">
-        <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 xl:items-end">
+        <form method="get" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7 xl:items-end">
           <div className="sm:col-span-2 lg:col-span-3 xl:col-span-2">
             <GrupoCampo rotulo="Código ou descrição" htmlFor="f-q">
               <Campo id="f-q" name="q" defaultValue={filtro.q} type="search" autoComplete="off" />
@@ -82,8 +97,19 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
           <GrupoCampo rotulo="Local" htmlFor="f-local">
             <Selecao id="f-local" name="local" defaultValue={filtro.local}>
               <option value="">Todos</option>
-              {LOCAIS_ESTOQUE.map((l) => (
-                <option key={l} value={l}>{l}</option>
+              {/* RN-128: os locais vêm do cadastro; um inativo só aparece se o filtro já o usa. */}
+              {locais
+                .filter((l) => l.ativo || l.nome === filtro.local)
+                .map((l) => (
+                  <option key={l.id} value={l.nome}>{l.ativo ? l.nome : `${l.nome} (inativo)`}</option>
+                ))}
+            </Selecao>
+          </GrupoCampo>
+          <GrupoCampo rotulo="Consignado com" htmlFor="f-consignatario">
+            <Selecao id="f-consignatario" name="consignatarioId" defaultValue={filtro.consignatarioId}>
+              <option value="">Todos</option>
+              {consignatarios.map((c) => (
+                <option key={c.id} value={c.id}>{c.ativo ? c.nome : `${c.nome} (inativo)`}</option>
               ))}
             </Selecao>
           </GrupoCampo>
@@ -128,7 +154,9 @@ export default async function PaginaProdutos({ searchParams }: { searchParams: P
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-texto-suave">
                   <span>{prod.materialNome} · {prod.categoriaNome}</span>
                   <span>Saldo: {prod.saldo}</span>
-                  {prod.localEstoque ? <span>{prod.localEstoque}</span> : null}
+                  {prod.localEstoque ? (
+                    <span>{prod.consignatarioNome ? `${prod.localEstoque} – ${prod.consignatarioNome}` : prod.localEstoque}</span>
+                  ) : null}
                   {prod.ativo ? null : <Etiqueta ativo={false}>Inativo</Etiqueta>}
                 </div>
               </Link>

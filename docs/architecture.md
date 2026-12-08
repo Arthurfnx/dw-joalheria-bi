@@ -35,7 +35,7 @@ nobreza_app ──► tela Indicadores do sistema (3 indicadores, com escolha do
 |---|---|---|---|
 | `nobreza_app` | `nobreza_migracao` | Migrations da aplicação | Dono do esquema `app` |
 | `nobreza_app` | `nobreza_aplicacao` | Aplicação em execução | Sem escrita direta em vendas, itens, movimentações e saldos: só pelas funções de estoque |
-| `nobreza_app` | `nobreza_leitura_dw` | Origem do ETL | Só leitura; não enxerga `consignado_com`, `local_original` nem as tabelas de usuário, sessão e auditoria (nenhum nome de pessoa sai do banco operacional) |
+| `nobreza_app` | `nobreza_leitura_dw` | Origem do ETL | Só leitura; não enxerga as tabelas de consignatários (`consignatario`, `consignatario_anexo`), `produto.consignatario_id`, `local_original` nem as tabelas de usuário, sessão e auditoria (nenhum nome de pessoa sai do banco operacional) |
 | `dw_joalheria` | `dw_carga` | Dono dos esquemas reais; migrations e carga do ETL | Escrita em `staging`, `dw`, `bi` e `audit` |
 | `dw_joalheria` | `bi_leitura` | Tela Relatórios e Grafana | Só SELECT nas views do esquema `bi` |
 

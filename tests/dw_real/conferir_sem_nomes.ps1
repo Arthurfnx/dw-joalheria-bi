@@ -1,11 +1,12 @@
 ﻿# =============================================================================
-# conferir_sem_nomes.ps1 — nenhum nome de pessoa no DW.
-# SOMENTE LEITURA nos dois bancos. NUNCA imprime nem grava nomes.
+# conferir_sem_nomes.ps1 — nenhum nome nem CPF de consignatário no DW.
+# SOMENTE LEITURA nos dois bancos. NUNCA imprime nem grava nomes nem CPF.
 #
-# 1. No banco operacional, com o papel de migração (único que lê a coluna),
-#    obtém o md5 de cada valor distinto de app.produto.consignado_com,
-#    normalizado (minúsculas, espaços simples, sem espaços nas pontas).
-#    Só os hashes saem do banco; os nomes nunca chegam a este script.
+# 1. No banco operacional, com o papel de migração (o papel de leitura do DW
+#    não lê app.consignatario), obtém o md5 de cada nome cadastrado,
+#    normalizado (minúsculas, espaços simples, sem espaços nas pontas), e de
+#    cada CPF informado, só com os dígitos e no formato 000.000.000-00.
+#    Só os hashes saem do banco; nomes e CPF nunca chegam a este script.
 # 2. No DW, calcula o md5 de cada valor de texto das tabelas de dw e staging e
 #    das views de bi, e de cada sequência de 1 a 6 palavras dentro desses
 #    textos (um nome pode aparecer dentro de uma descrição).
@@ -39,15 +40,18 @@ $salvas = @{}
 foreach ($k in $origem.Keys) { $salvas[$k] = [Environment]::GetEnvironmentVariable($k, 'Process') }
 try {
     foreach ($k in $origem.Keys) { [Environment]::SetEnvironmentVariable($k, $origem[$k], 'Process') }
-    $sqlOrigem = "BEGIN TRANSACTION READ ONLY; SELECT DISTINCT " + $normalizar.Replace('%s', 'consignado_com') +
-                 " FROM app.produto WHERE consignado_com IS NOT NULL AND btrim(consignado_com) <> ''; ROLLBACK;"
+    $sqlOrigem = "BEGIN TRANSACTION READ ONLY; SELECT DISTINCT h FROM (" +
+                 "SELECT " + $normalizar.Replace('%s', 'nome') + " AS h FROM app.consignatario WHERE btrim(nome) <> ''" +
+                 " UNION SELECT md5(cpf) FROM app.consignatario WHERE cpf IS NOT NULL" +
+                 " UNION SELECT md5(substr(cpf, 1, 3) || '.' || substr(cpf, 4, 3) || '.' || substr(cpf, 7, 3) || '-' || substr(cpf, 10, 2))" +
+                 " FROM app.consignatario WHERE cpf IS NOT NULL) x; ROLLBACK;"
     $hashes = @(Invoke-Psql -Tuplas -Comando $sqlOrigem | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '^[0-9a-f]{32}$' })
 } finally {
     foreach ($k in $salvas.Keys) { [Environment]::SetEnvironmentVariable($k, $salvas[$k], 'Process') }
 }
-Write-Host "Nomes distintos em consignado_com (só a contagem): $($hashes.Count)"
+Write-Host "Nomes e CPF de consignatários a procurar (só a contagem): $($hashes.Count)"
 if ($hashes.Count -eq 0) {
-    Write-Warning 'Nenhum nome encontrado no banco operacional: a busca não tem o que procurar.'
+    Write-Warning 'Nenhum consignatário cadastrado no banco operacional: a busca não tem o que procurar.'
 }
 
 # 2-3. Busca no DW.
@@ -87,7 +91,7 @@ trechos AS (
 )
 SELECT 'colunas de texto verificadas', count(DISTINCT relacao)::text FROM valores
 UNION ALL SELECT 'valores de texto verificados', count(*)::text FROM valores
-UNION ALL SELECT 'coincidências com nomes de consignação', count(*)::text FROM trechos x JOIN alvo a ON a.h = x.h
+UNION ALL SELECT 'coincidências com nomes ou CPF de consignatários', count(*)::text FROM trechos x JOIN alvo a ON a.h = x.h
 UNION ALL SELECT 'colunas com coincidência', coalesce(string_agg(DISTINCT x.relacao, ', '), '-') FROM trechos x JOIN alvo a ON a.h = x.h;
 ROLLBACK;
 "@
@@ -95,8 +99,8 @@ $resultado = @(Invoke-Psql -Tuplas -Comando $sqlDw | Where-Object { $_.Trim() -n
 $resultado | ForEach-Object { Write-Host ('   ' + $_.Replace('|', ' = ')) }
 $coincidencias = [int](($resultado | Where-Object { $_ -like 'coincidências*' } | Select-Object -First 1).Split('|')[1])
 if ($coincidencias -eq 0) {
-    Write-Host 'Nenhum nome de pessoa encontrado no DW.' -ForegroundColor Green
+    Write-Host 'Nenhum nome nem CPF de consignatário encontrado no DW.' -ForegroundColor Green
 } else {
-    Write-Host "ATENÇÃO: $coincidencias coincidência(s) com nomes de consignação no DW." -ForegroundColor Red
+    Write-Host "ATENÇÃO: $coincidencias coincidência(s) com nomes ou CPF de consignatários no DW." -ForegroundColor Red
     exit 1
 }

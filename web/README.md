@@ -19,7 +19,7 @@ Na pasta `web/`, no PowerShell, escolha duas senhas diferentes:
 & "$env:PG_BIN\psql.exe" -U postgres -d postgres -v senha_migracao='SENHA_DA_MIGRACAO' -v senha_aplicacao='SENHA_DA_APLICACAO' -f db/bootstrap/01_criar_bancos_e_papeis.sql
 ```
 
-Depois, o script `db/bootstrap/02_criar_papel_leitura_dw.sql` cria o papel `nobreza_leitura_dw`, usado pelo ETL do Data Warehouse: só leitura, sem as colunas com nomes de pessoas (`consignado_com`, `local_original`) e sem as tabelas de usuário, sessão e auditoria. Os privilégios vêm da migration 0008, que exige o papel: **execute este script antes de `npm run db:migrar`**.
+Depois, o script `db/bootstrap/02_criar_papel_leitura_dw.sql` cria o papel `nobreza_leitura_dw`, usado pelo ETL do Data Warehouse: só leitura, sem os nomes de pessoas (as tabelas de consignatários e seus anexos, a coluna `produto.consignatario_id` e `local_original`) e sem as tabelas de usuário, sessão e auditoria. Os privilégios vêm da migration 0008 (e da 0012, que dá ao papel só o id, o nome e a marca de consignação dos locais de estoque), que exige o papel: **execute este script antes de `npm run db:migrar`**.
 
 ```powershell
 & "$env:PG_BIN\psql.exe" -U postgres -d postgres -v senha_leitura_dw='SENHA_DA_LEITURA' -f db/bootstrap/02_criar_papel_leitura_dw.sql

@@ -2,6 +2,8 @@
 // (DATABASE_URL_TESTE); o dono do esquema (DATABASE_URL_TESTE_MIGRACAO) só é
 // usado para recriar o esquema e para os casos que testam o próprio dono.
 
+import { copyFile, mkdtemp, readdir } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { criarBd, nomeDoBanco, type Bd } from "@/servidor/bd/conexao";
 import { apagarEsquemasDeTeste, garantirBancoDeTeste } from "@/servidor/bd/banco-teste";
@@ -83,4 +85,20 @@ export async function criarUsuarioPronto(
   });
   const { ator, token } = await entrar(bd, { login, senha: SENHA_DEFINITIVA });
   return { ator, login, senha: SENHA_DEFINITIVA, token };
+}
+
+/**
+ * Cópia temporária da pasta de migrations só com as anteriores a `limite`
+ * (ou até ela, com `incluirLimite`). Serve aos testes que montam o banco
+ * na versão anterior e só então aplicam uma migration específica.
+ */
+export async function pastaDeMigracoesAte(limite: string, incluirLimite = false): Promise<string> {
+  const pasta = await mkdtemp(path.join(os.tmpdir(), "nobreza-migracoes-"));
+  for (const nome of await readdir(PASTA_MIGRACOES)) {
+    if (!nome.endsWith(".sql")) continue;
+    if (nome < limite || (incluirLimite && nome === limite)) {
+      await copyFile(path.join(PASTA_MIGRACOES, nome), path.join(pasta, nome));
+    }
+  }
+  return pasta;
 }

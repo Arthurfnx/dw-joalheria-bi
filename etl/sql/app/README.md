@@ -12,7 +12,8 @@ powershell -ExecutionPolicy Bypass -File scripts\run_etl_app.ps1           # car
 
 `.env` da raiz: `PG*` do DW (administrador) e, para a origem, `APP_PGDATABASE` (padrão `nobreza_app`),
 `APP_PGUSER` (padrão `nobreza_leitura_dw`) e `APP_PGPASSWORD`. O script recusa rodar se o papel de
-origem for superusuário ou puder ler `consignado_com`, `local_original` ou `app.usuario`.
+origem for superusuário ou puder ler `app.consignatario`, `app.consignatario_anexo`, `local_original` ou
+`app.usuario`.
 
 **Contra o Azure** (servidor `nobreza-dw.postgres.database.azure.com`): as mesmas variáveis ficam no arquivo
 local `.env.dw_azure`, ignorado pelo Git, com `PGSSLMODE` e `APP_PGSSLMODE` (SSL da origem). `DW_ARQUIVO_ENV`
@@ -39,7 +40,7 @@ Evidência da execução no Azure (14 de 14 verificações, 0 rejeições) em `d
 
 | Origem (`app`) | Destino | Regra |
 |---|---|---|
-| `produto` + `material`, `categoria`, `subcategoria`, `produto_origem` | `dw.dim_produto` | `produto_key` = id da aplicação; `tipo_peca` = categoria; local "Consignado" sem nome; `origem_dado` PLANILHA se importado |
+| `produto` + `material`, `categoria`, `subcategoria`, `produto_origem` | `dw.dim_produto` | `produto_key` = id da aplicação; `tipo_peca` = categoria; `local_estoque` = nome do local no cadastro de locais (`app.local_estoque`), com o local de consignação sempre como "Consignado", sem o nome da pessoa; `origem_dado` PLANILHA se importado |
 | `tipo_movimentacao` | `dw.dim_tipo_movimentacao` | Mesmos códigos; chaves fixas (1–10) |
 | `venda` + `venda_item` (CONFIRMADA) | `dw.fato_venda_item` | `APLICACAO`, `id_venda` = número da venda; canceladas ficam fora |
 | `venda_historica` | `dw.fato_venda_item` | `PLANILHA`, sem `id_venda`; simbólico e sem valor fora de `valor_faturado` |

@@ -8,6 +8,7 @@ import type { Bd } from "@/servidor/bd/conexao";
 import { ErroNegocio } from "@/servidor/erros";
 import { lerCls, lerFolheados, lerRamon, type LinhaImportacao } from "@/servidor/importacao/leitura";
 import type { Ator } from "@/servidor/permissoes";
+import { criarConsignatario } from "@/servidor/servicos/consignatarios";
 import { importarPlanilhas, listarOcorrencias, type ResultadoImportacao } from "@/servidor/servicos/importacao";
 import { conectarComoAplicacao, criarAdministradorDeTeste, criarUsuarioPronto, recriarBancoDeTeste } from "../apoio/banco";
 
@@ -110,8 +111,9 @@ async function porCodigo(codigo: string) {
     .innerJoin("app.categoria as c", "c.id", "p.categoria_id")
     .leftJoin("app.saldo_estoque as s", "s.produto_id", "p.id")
     .innerJoin("app.produto_origem as o", "o.produto_id", "p.id")
+    .leftJoin("app.consignatario as pc", "pc.id", "p.consignatario_id")
     .select([
-      "p.id", "p.tamanho", "p.local_estoque", "p.consignado_com", "p.valor_aquisicao", "p.data_aquisicao", "p.indice_preco",
+      "p.id", "p.tamanho", "p.local_estoque", "p.consignatario_id", "pc.nome as consignatario_nome", "p.valor_aquisicao", "p.data_aquisicao", "p.indice_preco",
       "p.modo_controle", "m.nome as material", "c.nome as categoria", "c.usa_tamanho",
       sql<number>`coalesce(s.quantidade, 0)`.as("saldo"),
       "o.situacao_original", "o.tamanho_original", "o.local_original", "o.aba", "o.linha",
@@ -228,7 +230,8 @@ describe("Critério 4: regras RN-90 a RN-100", () => {
     for (const [codigo, situacao, local, saldo] of esperado) {
       expect(await porCodigo(codigo), codigo).toMatchObject({ situacao_original: situacao, local_estoque: local, saldo });
     }
-    expect((await porCodigo("4-0006"))?.consignado_com).toBe(PESSOA);
+    // RN-127: a linha consignada cria o consignatário e a peça aponta para ele.
+    expect((await porCodigo("4-0006"))?.consignatario_nome).toBe(PESSOA);
     expect((await ocorrencias("4-0010"))[0]).toMatchObject({ tipo: "REVISAR", motivo: "Local do estoque vazio" });
     // Vendido sem data conta como vendido, sem revisão e sem venda histórica (a data não é inventada).
     expect(await porCodigo("4-0015")).toMatchObject({ situacao_original: "VENDIDA", saldo: 0 });
@@ -351,7 +354,7 @@ describe("Critério 5: RN-101 e RN-102", () => {
     const ultima = linhas.filter((l) => l.fonte === "CLS").at(-2)!;
     ultima.peso = "99999999999";
     await expect(importarPlanilhas(bd, { login: a.login, arquivo: "x", linhas })).rejects.toThrow();
-    for (const tabela of ["produto", "importacao_lote", "importacao_ocorrencia", "movimentacao_estoque", "venda_historica", "produto_origem", "material", "categoria"]) {
+    for (const tabela of ["produto", "importacao_lote", "importacao_ocorrencia", "movimentacao_estoque", "venda_historica", "produto_origem", "material", "categoria", "consignatario"]) {
       const { rows } = await sql<{ n: number }>`select count(*)::int as n from ${sql.table(`app.${tabela}`)}`.execute(bd);
       expect(rows[0].n, tabela).toBe(0);
     }
@@ -359,5 +362,41 @@ describe("Critério 5: RN-101 e RN-102", () => {
 
   it("só um administrador ativo importa", async () => {
     await expect(importarPlanilhas(bd, { login: "nao.existe", arquivo: "x", linhas: [] })).rejects.toBeInstanceOf(ErroNegocio);
+  });
+});
+
+// Fica por último: recria o banco para uma importação só com peças consignadas.
+describe("RN-127: a importação cria ou reaproveita o consignatário", () => {
+  const REAPROVEITADA = "Pessoa Reaproveitada Teste";
+  const NOVA = "Outra Pessoa Teste";
+  let existente: string;
+
+  beforeAll(async () => {
+    await recriarBancoDeTeste();
+    const a = await criarAdministradorDeTeste(bd);
+    // Já cadastrada antes da importação, com outra grafia.
+    existente = await criarConsignatario(bd, a.ator, { nome: REAPROVEITADA.toUpperCase() });
+    const linhas: LinhaFolheados[] = [
+      ["4-0101", "BRINCO consignado um", 50, null, null, 100, REAPROVEITADA, null, null, null],
+      ["4-0102", "BRINCO consignado dois", 50, null, null, 100, REAPROVEITADA.toLowerCase(), null, null, null],
+      ["4-0103", "BRINCO consignado tres", 50, null, null, 100, NOVA, null, null, null],
+      ["4-0104", "BRINCO consignado quatro", 50, null, null, 100, NOVA.toUpperCase(), null, null, null],
+    ];
+    await importarPlanilhas(bd, { login: a.login, arquivo: "consignados-teste.xlsx", linhas: await lerTudo(planilhaFolheados(linhas)) });
+  });
+
+  it("reaproveita a pessoa ativa de mesmo nome e cria uma só para o nome novo", async () => {
+    const um = await porCodigo("4-0101");
+    const dois = await porCodigo("4-0102");
+    const tres = await porCodigo("4-0103");
+    const quatro = await porCodigo("4-0104");
+    expect(um).toMatchObject({ local_estoque: "Consignado", consignatario_id: existente, saldo: 1 });
+    expect(dois?.consignatario_id).toBe(existente);
+    expect(tres?.consignatario_id).not.toBe(existente);
+    expect(quatro?.consignatario_id).toBe(tres?.consignatario_id);
+    // A primeira grafia lida é a que fica.
+    expect(tres?.consignatario_nome).toBe(NOVA);
+    const pessoas = await bd.selectFrom("app.consignatario").select("nome").orderBy("id").execute();
+    expect(pessoas.map((p) => p.nome)).toEqual([REAPROVEITADA.toUpperCase(), NOVA]);
   });
 });

@@ -9,7 +9,7 @@ import { bdAplicacao } from "@/servidor/bd/conexao";
 import { definirUsaTamanho } from "@/servidor/servicos/cadastros";
 import { movimentarEstoque } from "@/servidor/servicos/estoque";
 import { registrarPrecoOuro } from "@/servidor/servicos/preco-ouro";
-import { criarProduto, definirSituacaoProduto, editarProduto } from "@/servidor/servicos/produtos";
+import { criarProduto, definirSituacaoProduto, editarProduto, LOCAL_CONSIGNADO } from "@/servidor/servicos/produtos";
 import { campo, executarAcao, exigirMesmaOrigem, traduzirErro } from "@/web/acao";
 import { estadoErro, type EstadoAcao } from "@/web/estado-acao";
 import { obterAtor } from "@/web/sessao";
@@ -33,7 +33,7 @@ function camposProduto(f: FormData) {
     valorAquisicao: campo(f, "valorAquisicao"),
     dataAquisicao: campo(f, "dataAquisicao"),
     localEstoque: campo(f, "localEstoque"),
-    consignadoCom: campo(f, "localEstoque") === "Consignado" ? campo(f, "consignadoCom") : null,
+    consignatarioId: campo(f, "localEstoque") === LOCAL_CONSIGNADO ? campo(f, "consignatarioId") : null,
   };
 }
 

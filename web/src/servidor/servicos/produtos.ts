@@ -1,5 +1,6 @@
-// Produtos (RN-20 a RN-25, RN-21A, RN-21B, RN-37, RN-68). O vendedor consulta,
-// mas não vê valor de aquisição, custos nem com quem a peça está consignada.
+// Produtos (RN-20 a RN-25, RN-21A, RN-21B, RN-37, RN-68, RN-122, RN-123, RN-130). O
+// vendedor consulta, mas não vê valor de aquisição nem custos. Da pessoa com
+// quem a peça está consignada, vê só o nome (RN-118).
 
 import { sql } from "kysely";
 import { z } from "zod";
@@ -9,7 +10,8 @@ import { ErroNaoEncontrado, ErroNegocio, ehViolacaoDeUnicidade, traduzirErroBanc
 import { exigirPermissao, temPermissao, type Ator } from "../permissoes";
 import { esquemaId, validar } from "../validacao";
 
-export const LOCAIS_ESTOQUE = ["Estoque", "Armário", "Maleta 1", "Maleta 2", "Consignado"] as const;
+/** RN-129: o local especial da consignação; não pode ser renomeado. */
+export const LOCAL_CONSIGNADO = "Consignado";
 export const LIMITE_BUSCA_PRODUTOS = 200;
 
 // ---------------------------------------------------------------------------
@@ -37,6 +39,12 @@ const textoOpcional = (max: number) =>
   z.preprocess(vazioParaNulo, z.string().trim().max(max, { error: `Texto com mais de ${max} caracteres.` }).nullable());
 
 const idOpcional = z.preprocess(vazioParaNulo, esquemaId.nullable());
+
+/** RN-128: o local é um nome do cadastro de locais; a existência é conferida no servidor e no banco. */
+const nomeLocalOpcional = z.preprocess(
+  vazioParaNulo,
+  z.string({ error: "Local inválido." }).trim().max(60, { error: "Local inválido." }).nullable(),
+);
 
 const esquemaData = z.preprocess(
   vazioParaNulo,
@@ -76,11 +84,11 @@ const esquemaCamposProduto = z
     indicePreco: decimal("Índice de preço", 4, 10),
     valorAquisicao: decimal("Valor de aquisição", 2, 12),
     dataAquisicao: esquemaData,
-    localEstoque: z.preprocess(vazioParaNulo, z.enum(LOCAIS_ESTOQUE, { error: "Local inválido." }).nullable()),
-    consignadoCom: textoOpcional(120),
+    localEstoque: nomeLocalOpcional,
+    consignatarioId: idOpcional,
   })
-  .refine((d) => (d.localEstoque === "Consignado") === (d.consignadoCom !== null), {
-    error: "Informe com quem a peça está consignada (e só quando o local for Consignado).",
+  .refine((d) => (d.localEstoque === LOCAL_CONSIGNADO) === (d.consignatarioId !== null), {
+    error: "Escolha com quem a peça está consignada (e só quando o local for Consignado).",
   });
 
 const esquemaCriarProduto = z.object({
@@ -100,7 +108,7 @@ type CamposProduto = z.output<typeof esquemaCamposProduto>;
 const CAMPOS_AUDITADOS = [
   "id", "codigo", "descricao", "material_id", "categoria_id", "subcategoria_id", "modo_controle",
   "peso_gramas", "tamanho", "pedras", "preco_venda", "estoque_minimo", "observacao", "indice_preco",
-  "valor_aquisicao", "data_aquisicao", "local_estoque", "consignado_com", "ativo",
+  "valor_aquisicao", "data_aquisicao", "local_estoque", "consignatario_id", "ativo",
 ] as const;
 
 function linhaProduto(d: CamposProduto) {
@@ -121,7 +129,7 @@ function linhaProduto(d: CamposProduto) {
     valor_aquisicao: d.valorAquisicao,
     data_aquisicao: d.dataAquisicao,
     local_estoque: d.localEstoque,
-    consignado_com: d.consignadoCom,
+    consignatario_id: d.consignatarioId,
   };
 }
 
@@ -129,7 +137,17 @@ function linhaProduto(d: CamposProduto) {
  * RN-11: material, categoria e subcategoria novos têm de estar ativos. Na
  * edição, o item que o produto já usa continua aceito mesmo se desativado.
  */
-async function validarDominios(trx: Trx, d: CamposProduto, atual?: { material_id: string; categoria_id: string; subcategoria_id: string | null }) {
+async function validarDominios(
+  trx: Trx,
+  d: CamposProduto,
+  atual?: {
+    material_id: string;
+    categoria_id: string;
+    subcategoria_id: string | null;
+    local_estoque: string | null;
+    consignatario_id: string | null;
+  },
+) {
   const material = await trx.selectFrom("app.material").select(["id", "ativo"]).where("id", "=", d.materialId).executeTakeFirst();
   if (!material || (!material.ativo && material.id !== atual?.material_id)) {
     throw new ErroNegocio("Material inexistente ou inativo.");
@@ -153,6 +171,28 @@ async function validarDominios(trx: Trx, d: CamposProduto, atual?: { material_id
       .executeTakeFirst();
     if (!sub || sub.categoria_id !== d.categoriaId) throw new ErroNegocio("A subcategoria não pertence à categoria.");
     if (!sub.ativo && sub.id !== atual?.subcategoria_id) throw new ErroNegocio("Subcategoria inativa.");
+  }
+  // RN-130: local inativo não é escolhido de novo; a peça que já está nele continua editável.
+  if (d.localEstoque) {
+    const local = await trx
+      .selectFrom("app.local_estoque")
+      .select(["nome", "ativo"])
+      .where("nome", "=", d.localEstoque)
+      .executeTakeFirst();
+    if (!local || (!local.ativo && local.nome !== atual?.local_estoque)) {
+      throw new ErroNegocio("Local de estoque inexistente ou inativo.");
+    }
+  }
+  // RN-125: pessoa inativa não é escolhida de novo, mas a peça que já está com ela continua editável.
+  if (d.consignatarioId) {
+    const pessoa = await trx
+      .selectFrom("app.consignatario")
+      .select(["id", "ativo"])
+      .where("id", "=", d.consignatarioId)
+      .executeTakeFirst();
+    if (!pessoa || (!pessoa.ativo && pessoa.id !== atual?.consignatario_id)) {
+      throw new ErroNegocio("Consignatário inexistente ou inativo.");
+    }
   }
 }
 
@@ -262,7 +302,8 @@ const esquemaFiltro = z.object({
   categoriaId: idOpcional.optional(),
   situacao: z.preprocess(vazioParaNulo, z.enum(["ativos", "inativos", "todos"]).nullable()).optional(),
   comSaldo: z.preprocess((v) => v === true || v === "1" || v === "on", z.boolean()).optional(),
-  local: z.preprocess(vazioParaNulo, z.enum(LOCAIS_ESTOQUE, { error: "Local inválido." }).nullable()).optional(),
+  local: nomeLocalOpcional.optional(),
+  consignatarioId: idOpcional.optional(),
 });
 
 export interface ProdutoDaLista {
@@ -275,6 +316,8 @@ export interface ProdutoDaLista {
   precoVenda: string | null;
   precoSugerido: string | null;
   localEstoque: string | null;
+  /** Nome de quem está com a peça, quando ela está consignada e tem saldo (RN-123). */
+  consignatarioNome: string | null;
   ativo: boolean;
 }
 
@@ -297,6 +340,7 @@ export async function buscarProdutos(
     .innerJoin("app.material as m", "m.id", "p.material_id")
     .innerJoin("app.categoria as c", "c.id", "p.categoria_id")
     .leftJoin("app.saldo_estoque as s", "s.produto_id", "p.id")
+    .leftJoin("app.consignatario as pc", "pc.id", "p.consignatario_id")
     .select([
       "p.id",
       "p.codigo",
@@ -308,6 +352,7 @@ export async function buscarProdutos(
       sql<string | null>`app.preco_sugerido(p.id)`.as("precoSugerido"),
       // Sem saldo, a peça não está em nenhum local: vendida, consignada vendida, perdida.
       sql<string | null>`case when coalesce(s.quantidade, 0) > 0 then p.local_estoque end`.as("localEstoque"),
+      sql<string | null>`case when coalesce(s.quantidade, 0) > 0 then pc.nome end`.as("consignatarioNome"),
       "p.ativo",
     ]);
 
@@ -327,6 +372,10 @@ export async function buscarProdutos(
   if (f.comSaldo) consulta = consulta.where(sql<boolean>`coalesce(s.quantidade, 0) > 0`);
   // O filtro de local mostra só o que está lá de fato, com saldo.
   if (f.local) consulta = consulta.where("p.local_estoque", "=", f.local).where(sql<boolean>`coalesce(s.quantidade, 0) > 0`);
+  // RN-123: "Consignado com" pega as peças ligadas à pessoa; com "somente com saldo", as que estão com ela agora.
+  if (f.consignatarioId) {
+    consulta = consulta.where("p.consignatario_id", "=", f.consignatarioId).where("p.local_estoque", "=", LOCAL_CONSIGNADO);
+  }
 
   const linhas = await consulta.orderBy("p.codigo").limit(LIMITE_BUSCA_PRODUTOS + 1).execute();
   return { produtos: linhas.slice(0, LIMITE_BUSCA_PRODUTOS), limiteAtingido: linhas.length > LIMITE_BUSCA_PRODUTOS };
@@ -360,8 +409,11 @@ export async function obterProduto(bd: Bd, ator: Ator, idEntrada: unknown) {
     .innerJoin("app.categoria as c", "c.id", "p.categoria_id")
     .leftJoin("app.subcategoria as sc", "sc.id", "p.subcategoria_id")
     .leftJoin("app.saldo_estoque as s", "s.produto_id", "p.id")
+    .leftJoin("app.consignatario as pc", "pc.id", "p.consignatario_id")
     .selectAll("p")
     .select([
+      "pc.nome as consignatarioNome",
+      "pc.ativo as consignatarioAtivo",
       "m.nome as materialNome",
       "c.nome as categoriaNome",
       "c.usa_tamanho as categoriaUsaTamanho",
@@ -408,12 +460,12 @@ export async function obterProduto(bd: Bd, ator: Ator, idEntrada: unknown) {
   ]);
 
   // O que o vendedor não vê sai daqui, no servidor; a tela só mostra o que recebe.
+  // Da pessoa consignatária só o nome sai deste serviço, para os dois perfis (RN-118).
   return {
     produto: {
       ...p,
       valor_aquisicao: veCustos ? p.valor_aquisicao : null,
       data_aquisicao: veCustos ? p.data_aquisicao : null,
-      consignado_com: veCustos ? p.consignado_com : null,
     },
     faltaPrecoSugerido: falta,
     movimentacoes: movimentacoes.map((m) => ({ ...m, custoUnitario: veCustos ? m.custoUnitario : null })),

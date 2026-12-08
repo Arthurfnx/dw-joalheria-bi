@@ -7,8 +7,9 @@
 -- Tudo numa única transação REPEATABLE READ somente leitura: os CSV e as
 -- contagens de origem (extracao.csv) descrevem o mesmo instante.
 --
--- Nunca extrair: consignado_com, local_original (nomes de pessoas), usuário,
--- sessão, auditoria, observação, motivo, vendedor nem quem registrou. Além do
+-- Nunca extrair: consignatários e seus anexos, produto.consignatario_id,
+-- local_original (nomes de pessoas), usuário, sessão, auditoria, observação,
+-- motivo, vendedor nem quem registrou. Além do
 -- papel não ter acesso a essas colunas e tabelas, as consultas listam as
 -- colunas uma a uma (nada de SELECT *).
 -- =============================================================================
@@ -33,9 +34,9 @@ COPY (
            p.indice_preco,
            p.valor_aquisicao,
            p.data_aquisicao,
-           -- Só os locais fixos; a pessoa da consignação nunca é lida.
-           CASE WHEN p.local_estoque IN ('Estoque', 'Armário', 'Maleta 1', 'Maleta 2', 'Consignado')
-                THEN p.local_estoque END AS local_estoque,
+           -- Nome do local cadastrado; o local de consignação sai só como
+           -- 'Consignado' e a pessoa da consignação nunca é lida.
+           CASE WHEN le.consignado THEN 'Consignado' ELSE le.nome END AS local_estoque,
            p.ativo,
            p.criado_em,
            (o.produto_id IS NOT NULL) AS importado_planilha,
@@ -47,6 +48,7 @@ COPY (
       JOIN app.material m ON m.id = p.material_id
       JOIN app.categoria c ON c.id = p.categoria_id
       LEFT JOIN app.subcategoria s ON s.id = p.subcategoria_id
+      LEFT JOIN app.local_estoque le ON le.nome = p.local_estoque
       LEFT JOIN app.produto_origem o ON o.produto_id = p.id
      ORDER BY p.id
 ) TO STDOUT WITH (FORMAT csv, HEADER true, ENCODING 'UTF8')

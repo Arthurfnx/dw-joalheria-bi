@@ -11,6 +11,7 @@ import type { Ator } from "@/servidor/permissoes";
 import { criarCadastro } from "@/servidor/servicos/cadastros";
 import { movimentarEstoque } from "@/servidor/servicos/estoque";
 import { registrarPrecoOuro } from "@/servidor/servicos/preco-ouro";
+import { criarConsignatario } from "@/servidor/servicos/consignatarios";
 import { buscarProdutos, criarProduto, definirSituacaoProduto } from "@/servidor/servicos/produtos";
 import {
   buscarProdutosParaVenda,
@@ -252,7 +253,8 @@ describe("Critério 6: cancelamento (RN-45, RN-46, I5)", () => {
 
 describe("Critério 8: peça consignada", () => {
   it("pode ser vendida e depois não aparece mais como disponível no local", async () => {
-    const p = await novoProduto({ localEstoque: "Consignado", consignadoCom: "Pessoa de Teste" });
+    const pessoa = await criarConsignatario(bd, admin, { nome: "Pessoa de Teste" });
+    const p = await novoProduto({ localEstoque: "Consignado", consignatarioId: pessoa });
     const antes = await buscarProdutos(bd, admin, { q: p.codigo, local: "Consignado" });
     expect(antes.produtos.map((x) => x.id)).toEqual([p.id]);
     await venda(vendedor, [{ produtoId: p.id }]);

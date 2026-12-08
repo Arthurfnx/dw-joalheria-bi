@@ -88,10 +88,44 @@ export interface TabelaProduto {
   valor_aquisicao: NumericoOpcional;
   data_aquisicao: DataOpcional;
   local_estoque: string | null;
-  consignado_com: string | null;
+  consignatario_id: string | null;
+  /** RN-134: preenchido pelo banco quando o local (ou a pessoa da consignação) muda. */
+  local_alterado_em: ColumnType<Date | null, never, never>;
   ativo: Generated<boolean>;
   criado_em: Generated<Date>;
   atualizado_em: Generated<Date>;
+}
+
+export interface TabelaLocalEstoque {
+  id: GeneratedAlways<string>;
+  nome: string;
+  consignado: ColumnType<boolean, never, never>;
+  ativo: Generated<boolean>;
+  criado_em: Generated<Date>;
+  atualizado_em: ColumnType<Date, never, never>;
+}
+
+export interface TabelaConsignatario {
+  id: GeneratedAlways<string>;
+  nome: string;
+  cpf: string | null;
+  telefone: string | null;
+  endereco: string | null;
+  observacao: string | null;
+  ativo: Generated<boolean>;
+  criado_em: Generated<Date>;
+  atualizado_em: Generated<Date>;
+}
+
+export interface TabelaConsignatarioAnexo {
+  id: GeneratedAlways<string>;
+  consignatario_id: string;
+  nome_arquivo: string;
+  tipo: "application/pdf" | "image/jpeg" | "image/png";
+  tamanho_bytes: number;
+  conteudo: Buffer;
+  enviado_em: Generated<Date>;
+  enviado_por: string;
 }
 
 export interface TabelaSaldoEstoque {
@@ -205,6 +239,9 @@ export interface BancoApp {
   "app.material": TabelaDominio;
   "app.categoria": TabelaCategoria;
   "app.produto": TabelaProduto;
+  "app.consignatario": TabelaConsignatario;
+  "app.local_estoque": TabelaLocalEstoque;
+  "app.consignatario_anexo": TabelaConsignatarioAnexo;
   "app.saldo_estoque": TabelaSaldoEstoque;
   "app.tipo_movimentacao": TabelaTipoMovimentacao;
   "app.movimentacao_estoque": TabelaMovimentacao;

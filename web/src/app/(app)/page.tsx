@@ -12,6 +12,7 @@ const DESCRICOES: Record<string, string> = {
   "/vendas": "Consultar e cancelar vendas",
   "/produtos": "Consultar produtos, saldos e preços",
   "/produtos/novo": "Incluir uma nova peça no estoque",
+  "/consignatarios": "Pessoas com quem as peças ficam consignadas",
   "/estoque/movimentar": "Presente, perda, roubo e ajustes",
   "/admin/preco-ouro": "Registrar o preço do grama do ouro",
   "/admin/importacao": "Lotes e pendências da importação das planilhas",
@@ -19,6 +20,7 @@ const DESCRICOES: Record<string, string> = {
   "/relatorios": "Painel de indicadores do Data Warehouse",
   "/admin/usuarios": "Criar, editar e desativar usuários",
   "/admin/cadastros": "Materiais, categorias e subcategorias",
+  "/admin/locais": "Onde as peças ficam guardadas",
   "/admin/configuracoes": "Parâmetros do sistema",
   "/admin/auditoria": "Registro das operações",
 };
