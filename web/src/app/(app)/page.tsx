@@ -17,7 +17,7 @@ const DESCRICOES: Record<string, string> = {
   "/admin/preco-ouro": "Registrar o preço do grama do ouro",
   "/admin/importacao": "Lotes e pendências da importação das planilhas",
   "/indicadores": "Vendas por mês e estoque por categoria e material",
-  "/relatorios": "Painel de indicadores do Data Warehouse",
+  "/relatorios": "Vendas por período e produtos parados",
   "/admin/usuarios": "Criar, editar e desativar usuários",
   "/admin/cadastros": "Materiais, categorias e subcategorias",
   "/admin/locais": "Onde as peças ficam guardadas",

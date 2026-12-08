@@ -54,7 +54,7 @@ Dois perfis: **Administrador** e **Vendedor**. A permissão é verificada na cam
 | Saída não comercial e ajuste | Sim | Não |
 | Compras (rascunho, confirmação, cancelamento, consulta) | Sim | Não |
 | Consultas operacionais (parados, mais vendidos, sem estoque) | Sim | Sim, sem valores de custo |
-| Relatórios (painel e gráficos do DW) | Sim | Não (a confirmar) |
+| Relatórios (vendas por período e produtos parados) | Sim | Não |
 | Indicadores | Sim | Sim |
 | Materiais, categorias e subcategorias | Sim | Não |
 | Consignatários (cadastro, CPF, contato e contratos) | Sim | Não; vê só o nome da pessoa no estoque (RN-118) |
@@ -186,12 +186,20 @@ Os locais onde as peças ficam guardadas são um cadastro do administrador. O pr
 
 ### 3.8 Relatórios
 
-- **RN-70 Painel e gráficos.** A tela Relatórios tem duas partes:
-  - um cartão com o botão "Abrir o painel", que abre em nova aba o painel público do Grafana Cloud. O endereço vem da variável de ambiente `PAINEL_URL`; sem ela, a tela explica que o painel não está configurado. O Grafana Cloud não aceita ser exibido em quadro (`frame-ancestors 'none'`), por isso o painel abre por botão;
-  - a seção "Gráficos e filtros", com as 7 seções de indicadores lidas do DW (views do esquema `bi`) pela variável `DW_DATABASE_URL`, com o papel `bi_leitura`, e filtros de Material, Tipo de peça e Ano. Sem a variável, ou se o DW não responder, a seção informa que os gráficos estão indisponíveis.
-- **RN-71 Seções.** Vendas por período; tipos vendidos; taxa de venda e tempo até a venda; produtos parados, os mais antigos primeiro; tipo que mais fica parado; sazonalidade; reposição (proposta, a confirmar com o proprietário). Fórmulas, unidades e limitações em `docs/indicator_catalog.md`. Os dados são os da última carga do DW, com a data de referência no cabeçalho.
-- **RN-73 Associação e ticket médio.** Número de vendas, ticket médio e associação entre produtos só valem com as vendas registradas na aplicação, que têm número de venda; as vendas importadas da planilha ficam fora. Enquanto não houver vendas da aplicação no DW, esses indicadores ficam fora dos painéis.
-- **RN-72** O endereço do painel só é enviado ao navegador de quem tem permissão para a tela. Isso não torna o painel privado: o link público do Grafana é aberto a quem o tiver. Por isso nenhuma view do esquema `bi` contém nomes de pessoas (seção 6A).
+Os relatórios leem **direto do banco do sistema**, sem ETL, e estão sempre atualizados. O Data Warehouse e o painel do Grafana deixaram de fazer parte do produto: a tela não tem mais o botão do painel nem os gráficos lidos do DW, e as variáveis `PAINEL_URL` e `DW_DATABASE_URL` saíram da aplicação. As regras antigas desta seção (RN-70 a RN-72) foram retiradas.
+
+- **RN-73 Associação e ticket médio.** Número de vendas, ticket médio e associação entre produtos só valem com as vendas registradas na aplicação, que têm número de venda; as vendas importadas da planilha ficam fora. A tela Relatórios não mostra esses indicadores.
+- **RN-138 Acesso.** Só o administrador vê a tela Relatórios (permissão `relatorios.ver`); o servidor confere a permissão em cada consulta. As consultas são só de leitura e não leem custo. A tela tem duas seções, cada uma com os próprios filtros guardados na URL; filtrar uma seção não desfaz os filtros da outra.
+- **RN-139 Vendas por período — hierarquia.** Ano › mês › dia, por clique:
+  - sem ano escolhido, uma linha por ano;
+  - ao clicar num ano, os meses daquele ano;
+  - ao clicar num mês, os dias daquele mês.
+
+  Em cada nível há gráfico de barras e tabela com o período, as peças vendidas e a receita (R$), com o total do nível. Nos níveis de ano e de mês aparecem só os períodos com venda; no nível de dia, todos os dias do mês, com zero onde não houve venda. Peças e reais ficam em gráficos separados (RN-114). Uma trilha no topo ("Todos os anos › 2025 › Março") volta aos níveis de cima. Filtros de material e de tipo de peça (categoria) se combinam com a hierarquia.
+- **RN-140 Vendas por período — fontes e valores.** Entram os itens das vendas confirmadas do sistema, pela data da venda, e o histórico de vendas das planilhas (`venda_historica`), pela data da venda da planilha; cada linha do histórico é uma peça (RN-90). Venda cancelada não entra. Receita = Σ quantidade × preço praticado. No histórico, o valor de venda entra na receita, exceto o simbólico (R$ 0,01) e o vazio, que contam só nas peças. Os valores são somados no banco, sem ponto flutuante.
+- **RN-141 Produtos parados — tempo parado.** A data de entrada de cada produto é a do seu registro no sistema (`produto.criado_em`, no fuso de São Paulo): para as peças importadas das planilhas, a data da importação; para as cadastradas depois, a data do cadastro. A data de aquisição não é usada. Tempo parado = hoje (São Paulo) − data de entrada, só para produtos ativos com saldo maior que zero, mostrado em anos, meses e dias pela diferença de calendário do PostgreSQL (`age` entre as datas, sem divisão por 30 ou 365 e sem horas): "1 ano, 2 meses e 3 dias", "16 dias", "Entrou hoje". Para ordenar e comparar, vale o total de dias. Filtros: material, tipo de peça e "Parada há pelo menos" (30, 60, 90, 180 ou 365 dias; padrão 90). O limite define o que conta como parada na tabela de RN-142 e não esconde peças da lista de RN-143.
+- **RN-142 Produtos parados — tabela por material e tipo de peça.** Colunas, nesta ordem: Material; Tipo de peça; Peças em estoque (Σ saldo do grupo); Peças paradas (Σ saldo das paradas há pelo menos o limite escolhido); % parada (sem giro) = paradas ÷ estoque do grupo, com uma casa decimal; Parada há mais tempo; Tempo médio parado (média ponderada pelo saldo, arredondada para dias inteiros e mostrada em anos, meses e dias). Ordem: % parada decrescente (pela razão exata), depois peças paradas decrescente. Linha de total no fim, com as mesmas regras. Sob a tabela: "A % compara as peças paradas com o estoque do mesmo tipo: 5 paradas em 100 anéis giram melhor que 4 paradas em 5 colares."
+- **RN-143 Produtos parados — lista das peças.** As peças em estoque, das paradas há mais tempo para as mais recentes, com código (link para o produto), descrição, material, tipo, local ("Consignado – Nome", como no estoque, RN-123), saldo, data de entrada e tempo parado. Paginada com 50 por página, informando o total; uma página além da última mostra a última.
 
 ### 3.9 Auditoria
 
@@ -470,7 +478,7 @@ Erros de negócio são sinalizados com códigos próprios, que a camada de servi
 | `dias_produto_parado` | 180 (a confirmar) | RN-61 |
 | `fator_preco_ouro` | 1,6 (a confirmar) | RN-68 |
 
-Variáveis de ambiente (nunca versionadas com valor): `DATABASE_URL` (papel da aplicação), `DATABASE_URL_MIGRACAO`, `DATABASE_URL_TESTE`, `DATABASE_URL_TESTE_MIGRACAO` `DATABASE_URL_LEITURA_DW` (papel de leitura do ETL), `PAINEL_URL` (link público do painel do Grafana) e `DW_DATABASE_URL` (leitura do DW com o papel `bi_leitura`, para os gráficos da tela Relatórios).
+Variáveis de ambiente (nunca versionadas com valor): `DATABASE_URL` (papel da aplicação), `DATABASE_URL_MIGRACAO`, `DATABASE_URL_TESTE`, `DATABASE_URL_TESTE_MIGRACAO` e `DATABASE_URL_LEITURA_DW` (papel de leitura do ETL).
 
 ### 4.6 Consignatários
 
@@ -533,7 +541,7 @@ Interface em português do Brasil, valores em reais e datas no formato dia/mês/
 | `/login` | Login | Login, senha, mensagem de erro única | Implementada |
 | `/trocar-senha` | Troca de senha | Senha atual, nova e confirmação; obrigatória no primeiro acesso | Implementada |
 | `/` | Início | Atalhos e totais de vendas do dia e do mês (RN-64) | Implementada |
-| `/relatorios` | Relatórios | Botão "Abrir o painel" (Grafana) e gráficos do DW com filtros de Material, Tipo de peça e Ano (3.8) | Implementada |
+| `/relatorios` | Relatórios | Vendas por período (ano › mês › dia) e produtos parados, lidos do banco do sistema, com filtros de material e tipo de peça (3.8) | Implementada |
 | `/indicadores` | Indicadores | Vendas por mês, estoque por categoria e por material, com seletor de formato e formato recomendado (3.10) | Implementada |
 | `/admin/usuarios` | Usuários | Lista, criar, editar, desativar, redefinir senha | Implementada |
 | `/admin/cadastros` | Cadastros | Materiais, categorias e subcategorias | Implementada |
