@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Saída compilada do lançador local (npx tsc -p tsconfig.lancador.json).
+    ".lancador/**",
   ]),
 ]);
 

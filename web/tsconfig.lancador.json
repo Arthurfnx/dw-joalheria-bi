@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "rootDir": ".",
+    "outDir": ".lancador",
+    "noEmit": false,
+    "incremental": false,
+    "sourceMap": false
+  },
+  "files": ["scripts/local/lancador.ts", "scripts/local/restaurar.ts"]
+}

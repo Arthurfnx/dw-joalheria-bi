@@ -18,7 +18,7 @@ Decisões técnicas que orientam a implementação.
 | E4 | O desconto não é armazenado: é a diferença entre o preço de tabela e o preço praticado do item. Desconto sobre o total da venda fica fora | Evita dois campos que podem divergir |
 | E5 | A confirmação de compra dispensa chave de idempotência: a passagem de RASCUNHO para CONFIRMADA, feita com bloqueio da linha, já impede a confirmação dupla. A chave continua obrigatória na venda | Refina o invariante I9 |
 | E7 | Forma de pagamento, agrupamento por modelo, fotos e clientes ficam fora. Locais de estoque entram só como atributo do produto, para a consignação (seção 6). O preço do ouro entra (3.7A) | Dependem de definições do proprietário |
-| E8 | Os dados das pessoas com quem as peças ficam consignadas (nome, CPF, contato e contrato) são guardados na aplicação, mas nunca saem dela: o papel de leitura do DW não enxerga o cadastro de consignatários nem a ligação do produto com ele (seção 6A) | O painel de indicadores do Grafana é público |
+| E8 | Os dados das pessoas com quem as peças ficam consignadas (nome, CPF, contato e contrato) são guardados na aplicação e nunca saem dela. O papel de leitura do DW, que já não os enxergava, perdeu todo privilégio (seção 6A) | Dados pessoais; o sistema roda só no computador do cliente (seção 6B) |
 | E9 | A importação lê o XLSX em Node.js, com a biblioteca ExcelJS, dentro de `web/`, e não em Python | Um único projeto e uma única sessão de código; o prazo não comporta uma segunda cadeia de ferramentas |
 | E10 | Compras e consultas operacionais ficam para uma versão posterior. As consultas são cobertas pelos painéis de indicadores (seção 3.8) | Escopo da primeira versão |
 | E11 | O catálogo de ouro (CLS) é importado com todas as peças em estoque, saldo 1, sem valor nem data de aquisição; o tamanho só existe em anéis; cada peça tem índice de preço; o preço do ouro é registrado pelo cliente e gera preço sugerido; associação e ticket médio só valem com vendas da aplicação e estão fora dos painéis enquanto não houver essas vendas (3.8) | Regras de negócio da joalheria |
@@ -103,7 +103,7 @@ O proprietário consigna peças do estoque a terceiros. Essas pessoas ficam num 
 - **RN-116 Cadastro.** Só o nome é obrigatório (sem espaços nas pontas, até 120 caracteres). CPF, telefone, endereço, observação e contrato são opcionais. A ficha e a lista mostram o aviso "cadastro incompleto" enquanto faltar CPF, telefone, endereço ou contrato anexado.
 - **RN-117 CPF.** Aceito com ou sem máscara e gravado só com os 11 dígitos. Os dígitos verificadores são conferidos na tela, no servidor e no banco (função `app.cpf_valido`); sequências de um só dígito repetido são recusadas. Único quando informado.
   - CA: CPF inválido ou já usado por outra pessoa é recusado, com mensagem clara.
-- **RN-118 Acesso e privacidade.** Só o administrador acessa o cadastro, a ficha e os anexos. O vendedor vê o nome da pessoa no estoque ("Consignado – Nome"), nunca CPF, telefone, endereço, observação nem contrato. Nomes e CPF nunca vão para o Data Warehouse (seção 6A).
+- **RN-118 Acesso e privacidade.** Só o administrador acessa o cadastro, a ficha e os anexos. O vendedor vê o nome da pessoa no estoque ("Consignado – Nome"), nunca CPF, telefone, endereço, observação nem contrato. Nomes e CPF nunca saem do sistema (seção 6A).
 - **RN-119 Lista.** Nome, telefone, quantidade de peças consignadas no momento (local Consignado e saldo maior que zero), aviso de cadastro incompleto e situação. Busca por nome (qualquer trecho) e por CPF (com ou sem máscara). Por padrão, só os ativos.
 - **RN-120 Ficha.** Dados com o CPF formatado, peças consignadas no momento (código, descrição e link para o produto) e anexos.
 - **RN-121 Anexos.** Vários por pessoa, em PDF, JPG ou PNG, até 10 MB cada, guardados no próprio banco (entram no backup). O tipo é conferido pelos primeiros bytes do arquivo (assinatura) e tem de combinar com a extensão do nome; o banco repete a conferência da assinatura e do tamanho. O arquivo é aberto ou baixado por uma rota do servidor que confere a permissão e envia `Content-Disposition` e `X-Content-Type-Options: nosniff`. A remoção pede confirmação e apaga o arquivo (exceção a E3).
@@ -226,7 +226,7 @@ A aplicação oferece os principais indicadores em mais de um formato de apresen
 
 ## 4. Modelo lógico
 
-Banco `nobreza_app` (dados reais) e `nobreza_app_teste` (testes), separados de `dw_joalheria`. No desenvolvimento, os dois ficam no PostgreSQL 18 local; em produção, `nobreza_app` fica no Azure Database for PostgreSQL (servidor flexível, PostgreSQL 18.6), junto com `dw_joalheria`, e a aplicação no Azure App Service (ver `docs/architecture.md`). Um único esquema, `app`.
+Banco `nobreza_app` (dados reais) e `nobreza_app_teste` (testes), separados de `dw_joalheria`. No desenvolvimento, os dois ficam no PostgreSQL 18 local. No cliente, só `nobreza_app` existe, num PostgreSQL 18 portátil instalado junto com o sistema, no próprio computador (seção 6B). Um único esquema, `app`.
 
 ### 4.1 Papéis de banco
 
@@ -235,7 +235,7 @@ Banco `nobreza_app` (dados reais) e `nobreza_app_teste` (testes), separados de `
 | `nobreza_migracao` | Dono do esquema; aplica migrations | Todos, no esquema `app` |
 | `nobreza_aplicacao` | Conexão da aplicação | SELECT em tudo; INSERT e UPDATE nos cadastros, sessão, auditoria (só INSERT), configuração e rascunho de compra; INSERT e DELETE nos anexos de consignatário (RN-121); INSERT (nome) e UPDATE (nome e situação) em `local_estoque`, sem mudar a marca de consignação; EXECUTE nas funções de estoque. **Sem** escrita direta em `venda`, `venda_item`, `movimentacao_estoque` e `saldo_estoque` |
 
-O papel de leitura para o ETL fica para a etapa A8. A aplicação nunca se conecta como `postgres`.
+O papel `nobreza_leitura_dw` existe só como NOLOGIN, sem privilégios (seção 6A). A aplicação nunca se conecta como `postgres`.
 
 ### 4.2 DDL proposta
 
@@ -676,9 +676,30 @@ create table app.venda_historica (
 
 O comando `npm run importar:planilhas -- <caminho do XLSX>` lê o arquivo com a biblioteca ExcelJS, dentro de `web/` [decisão E9]. Os testes usam uma planilha de teste gerada pelo próprio teste, com linhas inventadas que reproduzem cada caso das regras RN-90 a RN-100; a planilha real nunca vai para o repositório nem para os testes.
 
-## 6A. Papel de leitura para o DW
+## 6A. Papel de leitura para o DW (revogado)
 
-Papel `nobreza_leitura_dw`, somente SELECT nas tabelas de `app` e EXECUTE em `app.preco_sugerido`, **exceto** as tabelas de consignatários (`consignatario` e `consignatario_anexo`), as colunas `produto.consignatario_id`, `produto.local_alterado_em` e `produto_origem.local_original` e as tabelas de usuário, sessão e auditoria. De `local_estoque` lê só `id`, `nome` e `consignado`: a extração leva ao DW o nome do local cadastrado, e a peça consignada só como "Consignado", sem a pessoa. É usado pelo ETL do DW real. A exclusão por tabela e por coluna garante que nenhum nome de pessoa nem CPF chega ao DW nem ao painel público; o script do ETL recusa a execução se o papel puder ler qualquer uma delas.
+O papel `nobreza_leitura_dw` era usado pelo ETL do Data Warehouse, com SELECT em parte das tabelas de `app` e sem nunca enxergar consignatários, usuários, sessões nem auditoria (migrations 0008, 0011 e 0012). O DW deixou de fazer parte do produto e a migration 0013 revoga **todos** os privilégios do papel no banco: tabelas, colunas, funções, sequências, esquemas e a conexão. Ela aborta se sobrar alguma concessão.
+
+O papel continua existindo, sempre **NOLOGIN**, porque as migrations antigas o citam e um banco novo ainda é criado do zero por elas (no desenvolvimento, pelo script `web/db/bootstrap/02_criar_papel_leitura_dw.sql`; no cliente, pelo primeiro uso).
+
+## 6B. Execução no computador do cliente
+
+O sistema roda só no computador do cliente (Windows), sem nada na internet. O instalador `Instalar Nobreza Jóias.exe` (gerado com o IExpress do Windows, ver `web/README.md`) instala, sem exigir administrador, em `%LOCALAPPDATA%\NobrezaJoias\`:
+
+| Pasta | Conteúdo | Na atualização |
+|---|---|---|
+| `programa\` | Lançador `Nobreza Jóias.exe`, Node.js 22 portátil, servidor Next.js (saída `standalone`), PostgreSQL 18 portátil (`bin`, `lib`, `share` e o runtime do Visual C++), migrations, dados iniciais e `Restaurar backup.cmd` | Substituída |
+| `dados\` | Pasta de dados do PostgreSQL | Preservada |
+| `config\` | Portas e senhas geradas no primeiro uso, acessível só pelo usuário do Windows | Preservada |
+| `edge\`, `logs\` | Perfil próprio da janela do Edge e registros | Preservados |
+
+- **Lançador.** Uma execução por instalação. Sobe o banco e o servidor só em `127.0.0.1` (portas 54329 e 3210), abre o Microsoft Edge em modo aplicativo (`--app`, perfil próprio) e, quando a última janela fecha, encerra o servidor e o banco (`pg_ctl stop -m fast`). Abrir o atalho com o sistema já aberto só abre outra janela. Porta ocupada por outro programa: mensagem clara, e o sistema não abre. Sem o Edge, o sistema abre no navegador padrão e uma janela pequena controla o encerramento.
+- **Primeiro uso.** Sem `dados\` e sem `config\`: `initdb` (UTF-8, `Portuguese_Brazil.1252`, `scram-sha-256`), `listen_addresses = '127.0.0.1'`, `pg_hba.conf` só com `127.0.0.1/32` e `::1/128`; papéis `nobreza_migracao` e `nobreza_aplicacao` com senhas aleatórias e `nobreza_leitura_dw` NOLOGIN; banco `nobreza_app` como no bootstrap; restauração dos dados iniciais e migrations pendentes. Tudo é feito numa pasta provisória que só vira `dados\` no fim: uma falha no meio não deixa um banco pela metade. Nenhuma senha fixa vai no pacote.
+- **A cada abertura.** Backup (`pg_dump -Fc`) em `Documentos\Nobreza Jóias\Backups\nobreza_AAAAMMDD_HHMM.dump`, mantendo os 30 mais recentes; depois, as migrations pendentes. Se uma migration falhar, o sistema não abre e a mensagem informa o backup feito logo antes.
+- **Restauração.** `Restaurar backup.cmd` (também no menu Iniciar) recusa a execução com o sistema aberto, pede que se digite RESTAURAR, faz antes um backup dos dados atuais e então recria `nobreza_app` com os dados do backup escolhido e aplica as migrations.
+- **Segurança.** Login obrigatório; o cookie de sessão dispensa `Secure` só em `127.0.0.1`, `localhost` e `[::1]` (RN-05). Nenhuma chamada externa em tempo de execução. Acesso por outro computador da rede fica fora.
+
+Manual do cliente: `docs/app_web/manual_instalacao.md`.
 
 ## 7. Testes
 

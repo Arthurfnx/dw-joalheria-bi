@@ -38,16 +38,6 @@ export function conectarComoAplicacao(): Bd {
   return criarBd(urlAplicacaoTeste(), 5);
 }
 
-/** Papel de leitura do DW no banco de teste: a mesma cadeia de DATABASE_URL_LEITURA_DW, trocando só o banco. */
-export function conectarComoLeituraDw(): Bd {
-  const valor = process.env.DATABASE_URL_LEITURA_DW;
-  if (!valor) throw new Error("DATABASE_URL_LEITURA_DW não está definida (veja web/.env.example).");
-  const url = new URL(valor);
-  url.pathname = "/" + nomeDoBanco(urlAplicacaoTeste());
-  garantirBancoDeTeste(nomeDoBanco(url.toString()));
-  return criarBd(url.toString(), 2);
-}
-
 export function conectarComoDono(): Bd {
   return criarBd(urlMigracaoTeste(), 2);
 }

@@ -19,6 +19,9 @@ const politicaDeConteudo = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // Servidor autocontido (server.js + node_modules mínimos), levado no
+  // instalador do computador do cliente junto com um Node portátil.
+  output: "standalone",
   // Impede o `next dev` de gravar AGENTS.md no projeto.
   agentRules: false,
   serverExternalPackages: ["@node-rs/argon2", "pg"],

@@ -19,10 +19,10 @@ Na pasta `web/`, no PowerShell, escolha duas senhas diferentes:
 & "$env:PG_BIN\psql.exe" -U postgres -d postgres -v senha_migracao='SENHA_DA_MIGRACAO' -v senha_aplicacao='SENHA_DA_APLICACAO' -f db/bootstrap/01_criar_bancos_e_papeis.sql
 ```
 
-Depois, o script `db/bootstrap/02_criar_papel_leitura_dw.sql` cria o papel `nobreza_leitura_dw`, usado pelo ETL do Data Warehouse: só leitura, sem os nomes de pessoas (as tabelas de consignatários e seus anexos, a coluna `produto.consignatario_id` e `local_original`) e sem as tabelas de usuário, sessão e auditoria. Os privilégios vêm da migration 0008 (e da 0012, que dá ao papel só o id, o nome e a marca de consignação dos locais de estoque), que exige o papel: **execute este script antes de `npm run db:migrar`**.
+Depois, o script `db/bootstrap/02_criar_papel_leitura_dw.sql` cria o papel `nobreza_leitura_dw` como NOLOGIN, sem senha. Ele servia ao ETL do Data Warehouse, que deixou de fazer parte do produto: as migrations 0008, 0011 e 0012 ainda o citam (a 0008 aborta se ele não existir) e a 0013 revoga tudo o que elas deram. **Execute este script antes de `npm run db:migrar`**.
 
 ```powershell
-& "$env:PG_BIN\psql.exe" -U postgres -d postgres -v senha_leitura_dw='SENHA_DA_LEITURA' -f db/bootstrap/02_criar_papel_leitura_dw.sql
+& "$env:PG_BIN\psql.exe" -U postgres -d postgres -f db/bootstrap/02_criar_papel_leitura_dw.sql
 ```
 
 ## 2. Configurar o ambiente
@@ -35,7 +35,6 @@ Copie `.env.example` para `.env` (o `.env` não é versionado) e preencha:
 | `DATABASE_URL_MIGRACAO` | `postgresql://nobreza_migracao:SENHA_DA_MIGRACAO@localhost:5432/nobreza_app` |
 | `DATABASE_URL_TESTE` | `postgresql://nobreza_aplicacao:SENHA_DA_APLICACAO@localhost:5432/nobreza_app_teste` |
 | `DATABASE_URL_TESTE_MIGRACAO` | `postgresql://nobreza_migracao:SENHA_DA_MIGRACAO@localhost:5432/nobreza_app_teste` |
-| `DATABASE_URL_LEITURA_DW` | `postgresql://nobreza_leitura_dw:SENHA_DA_LEITURA@localhost:5432/nobreza_app`. Os testes usam o mesmo papel em `nobreza_app_teste` |
 
 Senhas com caracteres especiais (`@`, `:`, `/`, `#`, `%`) precisam ser codificadas na URL, por exemplo `@` vira `%40`.
 
@@ -83,6 +82,37 @@ npm run test
 
 Outras verificações: `npm run typecheck`, `npm run lint`, `npm run build`.
 
+## 7. Gerar o instalador para o computador do cliente
+
+O sistema roda no computador do cliente (Windows) sem nada na nuvem: um instalador único coloca em `%LOCALAPPDATA%\NobrezaJoias\` o lançador `Nobreza Jóias.exe`, um Node.js e um PostgreSQL 18 portáteis e o servidor deste projeto (saída `standalone` do Next.js). Funcionamento e pastas: `docs/app_web/especificacao.md`, seção 6B. Manual do cliente: `docs/app_web/manual_instalacao.md`.
+
+O pacote leva os dados reais (um dump de `nobreza_app`): o dump e o instalador ficam sempre em `data/processed/` (fora do Git).
+
+1. Gere o dump com o papel dono do esquema (na pasta `web/`):
+
+   ```powershell
+   & "$env:PG_BIN\pg_dump.exe" -Fc -d "<DATABASE_URL_MIGRACAO>" -f ..\data\processed\pacote\nobreza_app_pacote.dump
+   ```
+
+2. Monte o pacote e gere o instalador (na raiz do repositório):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File instalador\montar-pacote.ps1 -Dump data\processed\pacote\nobreza_app_pacote.dump
+   ```
+
+   | Parâmetro | Padrão | Uso |
+   |---|---|---|
+   | `-Dump` | (obrigatório) | Dados iniciais da instalação |
+   | `-PgDir` | `C:\Program Files\PostgreSQL\18` | De onde saem `bin`, `lib` e `share` do PostgreSQL |
+   | `-Saida` | `data\processed\pacote` | Precisa ficar dentro de `data\processed` e não pode ter espaços no caminho (limitação do IExpress) |
+   | `-SemBuild` | desligado | Reaproveita o `npm run build` e o lançador já compilados |
+
+   O script roda `npm run build` e `npx tsc -p tsconfig.lancador.json` (lançador em `scripts/local/`, saída em `web/.lancador/`), copia o `node.exe` da máquina, o PostgreSQL e as DLLs do Visual C++, compila `instalador/lancador/NobrezaJoias.cs` com o `csc.exe` do .NET Framework que vem no Windows, confere que nenhum `.env` entrou no pacote e gera o instalador com `tar.exe` e `iexpress.exe`, também do Windows. Nada é instalado na máquina de desenvolvimento.
+
+3. Sai `data\processed\pacote\Instalar Nobreza Jóias.exe` (cerca de 90 MB). A pasta `montagem\programa` é o conteúdo instalado.
+
+Para testar uma instalação sem tocar na pasta padrão, defina antes de executar o instalador (com `/Q`, sem telas): `NOBREZA_DESTINO` (outra pasta), `NOBREZA_SEM_ATALHOS=1` e `NOBREZA_INSTALACAO_SILENCIOSA=1`. No primeiro uso, `NOBREZA_PORTA_BANCO` e `NOBREZA_PORTA_APP` trocam as portas padrão (54329 e 3210), e `NOBREZA_BACKUPS` troca a pasta de backups. `Nobreza Jóias.exe --sem-janela` sobe o sistema sem abrir o Edge, e `Nobreza Jóias.exe --parar` encerra uma execução em andamento.
+
 ## Estrutura
 
 ```
@@ -90,6 +120,7 @@ web/
   db/bootstrap/        script de criação dos bancos e papéis (executado pelo administrador do PostgreSQL)
   db/migrations/       migrations SQL numeradas
   scripts/             comandos de linha (db:migrar, usuario:criar-admin, importar:planilhas)
+  scripts/local/       lançador e restauração de backup da instalação no computador do cliente
   src/servidor/        camada de servidor: acesso a dados, regras, permissões (sem React)
   src/web/             ponte entre o Next.js (cookies, cabeçalhos) e a camada de servidor
   src/app/             telas e ações de servidor do Next.js

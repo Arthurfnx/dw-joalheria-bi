@@ -22,7 +22,6 @@ import { criarConsignatario } from "@/servidor/servicos/consignatarios";
 import {
   conectarComoAplicacao,
   conectarComoDono,
-  conectarComoLeituraDw,
   criarAdministradorDeTeste,
   criarUsuarioPronto,
   nomeUnico,
@@ -348,40 +347,5 @@ describe("RN-66 a RN-68: preço do ouro e preço sugerido", () => {
     expect(historico.map((h) => h.valorGrama)).toEqual(["999.00", "333.33", "300.00"]);
     await expect(listarPrecosOuro(bd, vendedor)).rejects.toBeInstanceOf(ErroPermissao);
     await expect(registrarPrecoOuro(bd, admin, { valorGrama: "0", vigenteDesde: "2026-01-01" })).rejects.toThrow();
-  });
-});
-
-describe("Critério 7: papel nobreza_leitura_dw", () => {
-  let leitura: Bd;
-  beforeAll(() => {
-    leitura = conectarComoLeituraDw();
-  });
-  afterAll(async () => {
-    await leitura?.destroy();
-  });
-
-  it("lê produtos sem a pessoa consignatária e calcula o preço sugerido", async () => {
-    const linhas = await sql`select id, codigo, local_estoque, app.preco_sugerido(id) from app.produto limit 1`.execute(leitura);
-    expect(linhas.rows.length).toBe(1);
-  });
-
-  it.each([
-    ["consignatario_id", sql`select consignatario_id from app.produto`],
-    ["consignatario", sql`select nome from app.consignatario`],
-    ["consignatario (cpf)", sql`select cpf from app.consignatario`],
-    ["consignatario_anexo", sql`select nome_arquivo from app.consignatario_anexo`],
-    ["select * de produto", sql`select * from app.produto`],
-    ["local_original", sql`select local_original from app.produto_origem`],
-    ["usuario", sql`select id from app.usuario`],
-    ["sessao", sql`select 1 from app.sessao`],
-    ["auditoria", sql`select 1 from app.auditoria`],
-  ])("SELECT em %s é recusado", async (_nome, consulta) => {
-    const erro = await consulta.execute(leitura).catch((e: unknown) => e);
-    expect(codigo(erro)).toBe("42501");
-  });
-
-  it("não escreve em nada", async () => {
-    const erro = await sql`update app.produto set descricao = 'x'`.execute(leitura).catch((e: unknown) => e);
-    expect(codigo(erro)).toBe("42501");
   });
 });

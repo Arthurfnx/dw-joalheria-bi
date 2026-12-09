@@ -24,7 +24,6 @@ import {
 import { buscarProdutos, criarProduto, editarProduto, obterProduto } from "@/servidor/servicos/produtos";
 import {
   conectarComoAplicacao,
-  conectarComoLeituraDw,
   criarAdministradorDeTeste,
   criarUsuarioPronto,
   nomeUnico,
@@ -356,29 +355,5 @@ describe("RN-128 e RN-132: só o administrador", () => {
     await expect(moverPecas(bd, vendedor, { origem: local(estoque), destino: local(estoque), produtos: ["1"] })).rejects.toThrow(ErroPermissao);
     // A lista de locais para o produto e o filtro, o vendedor vê.
     expect((await listarLocaisParaProduto(bd, vendedor)).length).toBeGreaterThanOrEqual(5);
-  });
-});
-
-describe("Seção 6A: papel nobreza_leitura_dw", () => {
-  let leitura: Bd;
-  beforeAll(() => {
-    leitura = conectarComoLeituraDw();
-  });
-  afterAll(async () => {
-    await leitura?.destroy();
-  });
-
-  it("lê id, nome e marca dos locais, e continua sem ler consignatários", async () => {
-    const { rows } = await sql<{ nome: string }>`select id, nome, consignado from app.local_estoque order by id`.execute(leitura);
-    expect(rows.length).toBeGreaterThanOrEqual(5);
-    for (const consulta of [
-      sql`select ativo from app.local_estoque`,
-      sql`select nome from app.consignatario`,
-      sql`select consignatario_id from app.produto`,
-      sql`select local_alterado_em from app.produto`,
-    ]) {
-      expect(codigo(await consulta.execute(leitura).catch((e: unknown) => e))).toBe("42501");
-    }
-    expect(codigo(await sql`insert into app.local_estoque (nome) values ('x')`.execute(leitura).catch((e: unknown) => e))).toBe("42501");
   });
 });

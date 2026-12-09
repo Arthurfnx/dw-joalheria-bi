@@ -44,6 +44,7 @@ describe("Critério 2: executor de migrations", () => {
       "0010_funcoes_venda.sql",
       "0011_consignatarios.sql",
       "0012_locais_estoque.sql",
+      "0013_revogar_leitura_dw.sql",
     ]);
 
     const tabelas = await sql<{ table_name: string }>`
@@ -79,7 +80,7 @@ describe("Critério 2: executor de migrations", () => {
     const historico = await sql<{ nome: string; sha256: string }>`
       select nome, sha256 from migracao.historico order by nome
     `.execute(dono);
-    expect(historico.rows).toHaveLength(12);
+    expect(historico.rows).toHaveLength(13);
     for (const linha of historico.rows) expect(linha.sha256).toMatch(/^[0-9a-f]{64}$/);
 
     const config = await app.selectFrom("app.configuracao").select(["chave", "valor"]).orderBy("chave").execute();
@@ -91,7 +92,7 @@ describe("Critério 2: executor de migrations", () => {
 
   it("executado de novo, não faz nada", async () => {
     const resultado = await aplicarMigracoes({ url: urlMigracaoTeste(), pasta: pastaTemporaria });
-    expect(resultado).toEqual({ aplicadas: [], jaAplicadas: 12 });
+    expect(resultado).toEqual({ aplicadas: [], jaAplicadas: 13 });
   });
 
   it("com um arquivo já aplicado alterado, falha com mensagem clara e nada é aplicado", async () => {

@@ -63,3 +63,4 @@ web/out/
 web/coverage/
 web/*.tsbuildinfo
 web/next-env.d.ts
+web/.lancador/
